@@ -451,7 +451,6 @@ private fun errorMessage(error: PlaylistUrlError): String = stringResource(
     },
 )
 
-@Composable
 private fun fetchErrorMessage(error: PlaylistFetchError): String = when (error) {
     PlaylistFetchError.API_KEY_MISSING -> "YouTube Data API anahtarı yapılandırılmamış."
     PlaylistFetchError.INVALID_URL -> "Geçerli bir YouTube liste bağlantısı girin."

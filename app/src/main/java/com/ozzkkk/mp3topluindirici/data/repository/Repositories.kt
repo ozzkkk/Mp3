@@ -6,6 +6,7 @@ import com.ozzkkk.mp3topluindirici.domain.model.DownloadedAudio
 import com.ozzkkk.mp3topluindirici.domain.model.LocalAudioFile
 import com.ozzkkk.mp3topluindirici.domain.model.PlaylistLink
 import com.ozzkkk.mp3topluindirici.domain.model.QueueItem
+import com.ozzkkk.mp3topluindirici.domain.model.QueueItemStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

@@ -42,8 +42,8 @@ class RoomQueueRepository(
 
     override suspend fun enqueueAll(items: List<QueueItem>) = withContext(Dispatchers.IO) {
         val existing = dao.getAll()
-        val knownVideoIds = existing.mapNotNull { it.videoId }.toSet()
-        val knownUrls = existing.mapNotNull { it.sourceUrl }.toSet()
+        val knownVideoIds = existing.mapNotNull { it.videoId }.toMutableSet()
+        val knownUrls = existing.mapNotNull { it.sourceUrl }.toMutableSet()
         val now = System.currentTimeMillis()
         val newEntities = mutableListOf<QueueItemEntity>()
         items.forEach { item ->
