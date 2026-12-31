@@ -38,7 +38,7 @@ class PlaylistLinkViewModel(
         formState,
         playlistRepository.observeDrafts(),
     ) { form, drafts -> form.copy(drafts = drafts) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaylistLinkUiState())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistLinkUiState())
 
     fun onUrlChanged(value: String) {
         formState.update { it.copy(url = value, error = null, infoMessage = null) }
