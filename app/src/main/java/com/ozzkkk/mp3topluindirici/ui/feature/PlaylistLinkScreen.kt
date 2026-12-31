@@ -165,10 +165,10 @@ fun PlaylistLinkScreen(
                         }
                     }
 
-                    if (state.fetchError != null) {
+                    state.fetchError?.let { fetchError ->
                         item {
                             ApiErrorCard(
-                                error = state.fetchError,
+                                error = fetchError,
                                 detail = state.fetchErrorDetail,
                             )
                         }
