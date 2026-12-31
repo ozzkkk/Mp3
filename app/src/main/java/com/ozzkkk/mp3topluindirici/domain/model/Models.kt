@@ -58,11 +58,12 @@ data class QueueItem(
     val isRunning: Boolean
         get() = status == QueueItemStatus.RUNNING
 
-    /** Duraklatılmış veya hiç başlamamış işlemler başlatılabilir. */
+    /**
+     * Yalnızca hiç planlanmamış (`PLANNED`) veya duraklatılmış (`PAUSED`) işlemler başlatılabilir.
+     * `WAITING` zaten WorkManager'a planlanmıştır; ikinci kez planlanmaz (çift çalıştırma koruması).
+     */
     val canStart: Boolean
-        get() = status == QueueItemStatus.PLANNED ||
-            status == QueueItemStatus.WAITING ||
-            status == QueueItemStatus.PAUSED
+        get() = status == QueueItemStatus.PLANNED || status == QueueItemStatus.PAUSED
 }
 
 /** Cihazdaki yerel ses dosyası (1. aşamada boş liste). */

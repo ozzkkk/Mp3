@@ -88,7 +88,10 @@ class InMemoryQueueRepository : QueueRepository {
         var claimed = false
         items.update { current ->
             current.map { item ->
-                if (item.id == id && item.canStart) {
+                val claimable = item.status == QueueItemStatus.PLANNED ||
+                    item.status == QueueItemStatus.WAITING ||
+                    item.status == QueueItemStatus.PAUSED
+                if (item.id == id && claimable) {
                     claimed = true
                     item.copy(
                         status = QueueItemStatus.RUNNING,

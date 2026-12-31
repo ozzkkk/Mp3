@@ -250,16 +250,18 @@ class QueueEngineTest {
     }
 
     @Test
-    fun `youtube islemi icin yurutucu hic cagrilmaz`() = runTest {
+    fun `youtube islemi icin gercek yurutucu calismaz ve aciklayici hata verir`() = runTest {
         val repository = InMemoryQueueRepository()
         repository.enqueue(youtubeItem())
-        val executor = CountingExecutor()
+        val runner = QueueItemRunner(repository, LocalAudioQueueTaskExecutor(permissionPolicy))
 
-        val outcome = QueueItemRunner(repository, executor).run("yt-1")
+        val outcome = runner.run("yt-1")
 
         assertTrue(outcome is QueueRunOutcome.Failed)
-        assertEquals(0, executor.calls)
-        assertTrue(repository.observeItems().first().first().errorMessage!!.contains("YouTube"))
+        assertTrue((outcome as QueueRunOutcome.Failed).message.contains("YouTube"))
+        val stored = repository.observeItems().first().first()
+        assertEquals(QueueItemStatus.FAILED, stored.status)
+        assertTrue(stored.errorMessage!!.contains("YouTube"))
     }
 
     @Test

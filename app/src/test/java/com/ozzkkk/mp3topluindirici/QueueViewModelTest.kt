@@ -85,7 +85,7 @@ class QueueViewModelTest {
             val attempted = mutableListOf<String>()
             override fun schedule(item: QueueItem): Boolean {
                 attempted += item.id
-                return false
+                return true
             }
             override fun cancel(itemId: String) = Unit
         }
