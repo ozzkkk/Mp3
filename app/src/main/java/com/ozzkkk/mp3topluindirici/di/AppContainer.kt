@@ -7,7 +7,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ozzkkk.mp3topluindirici.BuildConfig
+import com.ozzkkk.mp3topluindirici.data.local.DataStoreLastPlaylistStore
+import com.ozzkkk.mp3topluindirici.data.local.InMemoryLastPlaylistStore
+import com.ozzkkk.mp3topluindirici.data.local.LastPlaylistStore
 import com.ozzkkk.mp3topluindirici.data.local.Mp3Database
+import com.ozzkkk.mp3topluindirici.data.local.playlistDataStore
 import com.ozzkkk.mp3topluindirici.data.local.RoomQueueRepository
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.HttpYouTubeApiService
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.YouTubeDataApiRepository
@@ -44,6 +48,7 @@ interface AppContainer {
     val appPreferencesRepository: AppPreferencesRepository
     val validatePlaylistUrl: ValidatePlaylistUrlUseCase
     val youtubePlaylistRepository: YouTubePlaylistRepository
+    val lastPlaylistStore: LastPlaylistStore
     val permissionPolicy: AudioSourcePermissionPolicy
     val queueTaskExecutor: QueueTaskExecutor
     val queueWorkScheduler: QueueWorkScheduler
@@ -80,6 +85,16 @@ class DefaultAppContainer(
             apiService = HttpYouTubeApiService(),
             apiKeyProvider = { BuildConfig.YOUTUBE_API_KEY },
         )
+    }
+
+    /** Son liste DataStore'da saklanır; Context yoksa (önizleme/test) bellek içi depo kullanılır. */
+    override val lastPlaylistStore: LastPlaylistStore by lazy {
+        val appContext = context
+        if (appContext != null) {
+            DataStoreLastPlaylistStore(appContext.playlistDataStore)
+        } else {
+            InMemoryLastPlaylistStore()
+        }
     }
 
     override val permissionPolicy = AudioSourcePermissionPolicy()

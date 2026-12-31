@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLink
@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -47,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.ozzkkk.mp3topluindirici.R
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.PlaylistFetchError
 import com.ozzkkk.mp3topluindirici.data.repository.InMemoryPlaylistRepository
@@ -181,7 +184,11 @@ fun PlaylistLinkScreen(
                                 style = MaterialTheme.typography.titleMedium,
                             )
                         }
-                        items(items = state.drafts, key = { it.url }) { link ->
+                        itemsIndexed(
+                            items = state.drafts,
+                            key = { index, link -> PlaylistRowKeys.draftKey(index, link.url) },
+                            contentType = { _, _ -> "draft" },
+                        ) { _, link ->
                             DraftLinkCard(link = link)
                         }
                     }
@@ -195,6 +202,22 @@ fun PlaylistLinkScreen(
                                 thumbnailUrl = playlist.thumbnailUrl,
                                 trackCount = playlist.tracks.size,
                             )
+                            if (state.restoredFromStore) {
+                                Text(
+                                    text = "Son liste cihazda saklanan kopyadan geri yüklendi.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(onClick = viewModel::onClearLastPlaylist) {
+                                    Text("Son listeyi temizle")
+                                }
+                            }
                         }
                         item {
                             Row(
@@ -216,7 +239,11 @@ fun PlaylistLinkScreen(
                                 }
                             }
                         }
-                        items(items = playlist.tracks, key = { it.videoId }) { track ->
+                        itemsIndexed(
+                            items = playlist.tracks,
+                            key = { index, track -> PlaylistRowKeys.trackKey(index, track.videoId) },
+                            contentType = { _, _ -> "track" },
+                        ) { _, track ->
                             TrackRow(
                                 title = track.title,
                                 channelTitle = track.channelTitle,
@@ -384,8 +411,21 @@ private fun Thumbnail(url: String?, size: Dp, modifier: Modifier = Modifier) {
             }
         }
     } else {
+        val context = LocalContext.current
+        val density = LocalDensity.current.density
+        val targetPx = (size.value * density).toInt().coerceAtLeast(1)
+        // İstek yalnızca URL/ölçü değiştiğinde yeniden oluşturulur; kaydırmada tekrar indirme olmaz.
+        val request = remember(url, targetPx) {
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(targetPx, targetPx)
+                .memoryCacheKey(url)
+                .diskCacheKey(url)
+                .crossfade(false)
+                .build()
+        }
         AsyncImage(
-            model = url,
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier

@@ -139,6 +139,50 @@ YOUTUBE_API_KEY=YOUR_API_KEY ./gradlew testDebugUnitTest --tests '*YouTubeLiveAp
 
 CI'da secret mevcut olduğu için bu test her derlemede gerçek API'ye bağlanır.
 
+## Uzun liste kararlılığı ve son listenin saklanması
+
+### Çöküşün nedeni
+
+Playlist satırları `LazyColumn` içinde **yalnızca `videoId`** anahtarıyla üretiliyordu:
+
+```kotlin
+items(items = playlist.tracks, key = { it.videoId })   // hatalı
+```
+
+YouTube oynatma listelerinde aynı video birden fazla kez yer alabilir. Tekrar eden öğe kaydırma
+sırasında kompozisyona girdiğinde Compose şu istisnayı fırlatır ve uygulama çöker:
+
+```
+IllegalArgumentException: Key "..." was already used.
+If you are using LazyColumn/Row please make sure you provide a unique key for each item.
+```
+
+Bu yüzden çöküş listenin başında değil, **221 parçalık listenin sonuna doğru kaydırılırken** görülüyordu.
+
+### Yapılan düzeltmeler
+
+| Konu | Değişiklik |
+| --- | --- |
+| LazyColumn anahtarları | `itemsIndexed` + `PlaylistRowKeys.trackKey(index, videoId)` → anahtar her zaman benzersiz; `contentType` ile satır geri dönüşümü iyileştirildi. Taslak listesi de index'li anahtara geçti. |
+| Görsel yükleme | `Thumbnail`, Coil `ImageRequest` ile **hedef piksel boyutuna** küçültülerek yükleniyor; istek `remember(url, hedefPx)` ile korunuyor, kaydırmada yeniden oluşturulmuyor. |
+| Bellek yönetimi | `Mp3Application` artık `ImageLoaderFactory`: bellek önbelleği RAM'in **%20**'si, disk önbelleği **64 MB**, `crossfade(false)`, `respectCacheHeaders(false)` (kapak görselleri yeniden indirilmez). |
+| Tekrar eden API istekleri | İstek sürerken ikinci çağrı yok sayılır; aynı liste ekranda dururken tekrar "Listeyi getir" API çağrısı yapmaz (kota korunur). |
+| Kalıcılık | `DataStoreLastPlaylistStore` (Preferences DataStore, `last_playlist`): liste bağlantısı, parçalar (Gson JSON) ve seçimler saklanır. İşlem kuyruğu Room'da olduğu gibi korunur. |
+| Geri yükleme | ViewModel açılışta cihazdaki kaydı yükler; ekran "Son liste cihazda saklanan kopyadan geri yüklendi." bilgisini gösterir ve **API isteği yapılmaz**. |
+| Yeni liste | Başarılı okumada kayıt yeni liste, bağlantı ve (boşaltılan) seçimlerle değiştirilir. |
+| Temizleme | "Son listeyi temizle" düğmesi DataStore kaydını ve ekrandaki listeyi siler; kuyruk korunur. |
+
+### Test kapsamı
+
+`PlaylistPersistenceTest` (JVM): 221 parçalık ve tekrar eden video kimliği içeren listede anahtar
+benzersizliği, kayıttan geri yükleme, kaydetme, aynı liste için ikinci isteğin engellenmesi, yeni
+listenin eskisini değiştirmesi, seçimlerin saklanması, temizleme ve boş kayıt davranışı.
+
+> Not: Bu depoda emülatör/gerçek cihaz bulunmadığı için `adb logcat` çıktısı CI'da toplanamaz.
+> Çöküş nedeni yukarıdaki kod yolundan (tekrar eden `key`) belirlendi ve JVM testleriyle
+> güvenceye alındı. Cihazda doğrulamak için: `adb logcat -b crash -s AndroidRuntime` ve
+> `adb shell dumpsys meminfo com.ozzkkk.mp3topluindirici`.
+
 ## Yol haritası
 
 - [x] 1. Aşama: Proje altyapısı, Türkçe arayüz, menüler, mimari, CI

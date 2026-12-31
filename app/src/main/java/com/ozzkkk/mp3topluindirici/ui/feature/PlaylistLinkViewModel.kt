@@ -2,6 +2,8 @@ package com.ozzkkk.mp3topluindirici.ui.feature
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ozzkkk.mp3topluindirici.data.local.LastPlaylistStore
+import com.ozzkkk.mp3topluindirici.data.local.StoredPlaylist
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.PlaylistFetchError
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.PlaylistResult
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.YouTubePlaylistRepository
@@ -35,6 +37,10 @@ data class PlaylistLinkUiState(
     val fetchErrorDetail: String? = null,
     val selectedVideoIds: Set<String> = emptySet(),
     val enqueuedCount: Int = 0,
+    /** Cihazda saklanan kopyadan geri yüklendi mi (API kotası harcanmadı). */
+    val restoredFromStore: Boolean = false,
+    /** Şu anda ekranda duran listenin bağlantısı; aynı liste için tekrar istek atılmasını önler. */
+    val loadedUrl: String? = null,
 )
 
 class PlaylistLinkViewModel(
@@ -43,6 +49,7 @@ class PlaylistLinkViewModel(
     private val validatePlaylistUrl: ValidatePlaylistUrlUseCase,
     private val youtubePlaylistRepository: YouTubePlaylistRepository? = null,
     private val workScheduler: QueueWorkScheduler? = null,
+    private val lastPlaylistStore: LastPlaylistStore? = null,
 ) : ViewModel() {
 
     private val formState = MutableStateFlow(PlaylistLinkUiState())
@@ -52,6 +59,11 @@ class PlaylistLinkViewModel(
         playlistRepository.observeDrafts(),
     ) { form, drafts -> form.copy(drafts = drafts) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistLinkUiState())
+
+    init {
+        // Ekran her açıldığında son liste cihazdan geri yüklenir; ağ isteği yapılmaz.
+        restoreLastPlaylist()
+    }
 
     fun onUrlChanged(value: String) {
         formState.update {
@@ -91,12 +103,25 @@ class PlaylistLinkViewModel(
 
     /** 2. aşama: YouTube Data API ile oynatma listesi meta verilerini okur (ses indirmez). */
     fun onFetchPlaylistClicked() {
-        val currentUrl = formState.value.url
+        val currentState = formState.value
+        // Zaten sürmekte olan bir istek varsa ikinci istek başlatılmaz (tekrar eden API çağrısını önler).
+        if (currentState.isLoading) return
+        val currentUrl = currentState.url
         when (val result = validatePlaylistUrl(currentUrl)) {
             is PlaylistUrlValidation.Invalid -> {
                 formState.update { it.copy(error = result.error, infoMessage = null) }
             }
             is PlaylistUrlValidation.Valid -> {
+                // Aynı liste ekranda zaten duruyorsa gereksiz API isteği yapılmaz (kota korunur).
+                if (currentState.loadedUrl == result.link.url && currentState.playlist != null) {
+                    formState.update {
+                        it.copy(
+                            infoMessage = "Bu liste zaten yüklü. Güncellemek için listeyi temizleyip yeniden getirin.",
+                            fetchError = null,
+                        )
+                    }
+                    return
+                }
                 val repository = youtubePlaylistRepository
                 if (repository == null) {
                     formState.update { it.copy(fetchError = PlaylistFetchError.API_KEY_MISSING) }
@@ -121,8 +146,12 @@ class PlaylistLinkViewModel(
                                     playlist = fetch.playlist,
                                     selectedVideoIds = emptySet(),
                                     enqueuedCount = 0,
+                                    restoredFromStore = false,
+                                    loadedUrl = result.link.url,
                                 )
                             }
+                            // Yeni liste, cihazdaki eski listeyi ve seçimlerini değiştirir.
+                            persistPlaylist(result.link.url, fetch.playlist, emptySet())
                         }
                         is PlaylistResult.Error -> {
                             formState.update {
@@ -146,16 +175,81 @@ class PlaylistLinkViewModel(
                 selectedVideoIds = if (videoId in selected) selected - videoId else selected + videoId,
             )
         }
+        persistSelection()
     }
 
     fun onSelectAll() {
         formState.update { state ->
             state.copy(selectedVideoIds = state.playlist?.tracks?.map { it.videoId }?.toSet().orEmpty())
         }
+        persistSelection()
     }
 
     fun onClearSelection() {
         formState.update { it.copy(selectedVideoIds = emptySet()) }
+        persistSelection()
+    }
+
+    /** Son kullanılan listeyi cihazdan siler; işlem kuyruğu (Room) korunur. */
+    fun onClearLastPlaylist() {
+        viewModelScope.launch {
+            runCatching { lastPlaylistStore?.clear() }
+        }
+        formState.update {
+            it.copy(
+                playlist = null,
+                selectedVideoIds = emptySet(),
+                loadedUrl = null,
+                restoredFromStore = false,
+                fetchError = null,
+                fetchErrorDetail = null,
+                infoMessage = "Son liste cihazdan temizlendi. Kuyruktaki işler korunuyor.",
+            )
+        }
+    }
+
+    private fun restoreLastPlaylist() {
+        val store = lastPlaylistStore ?: return
+        viewModelScope.launch {
+            val stored: StoredPlaylist = runCatching { store.read() }.getOrNull() ?: return@launch
+            // Kullanıcı bu arada yeni bir liste getirdiyse üzerine yazma.
+            if (formState.value.playlist != null) return@launch
+            formState.update {
+                it.copy(
+                    url = it.url.ifBlank { stored.url },
+                    playlist = stored.playlist,
+                    selectedVideoIds = stored.selectedVideoIds,
+                    restoredFromStore = true,
+                    loadedUrl = stored.url,
+                    isLoading = false,
+                )
+            }
+        }
+    }
+
+    private fun persistPlaylist(url: String, playlist: PlaylistDetails, selected: Set<String>) {
+        val store = lastPlaylistStore ?: return
+        viewModelScope.launch {
+            runCatching {
+                store.save(
+                    StoredPlaylist(
+                        url = url,
+                        playlist = playlist,
+                        selectedVideoIds = selected,
+                        savedAtMillis = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun persistSelection() {
+        val store = lastPlaylistStore ?: return
+        val selected = formState.value.selectedVideoIds
+        if (formState.value.loadedUrl == null) return
+        viewModelScope.launch {
+            runCatching { store.saveSelection(selected) }
+        }
     }
 
     /** Seçilen parçaları Room kuyruğuna aktarır ve izin kontrolünden geçenler için iş zamanlar. */
@@ -193,6 +287,7 @@ class PlaylistLinkViewModel(
                         "YouTube ses indirmesi bu aşamada başlatılmaz.",
                 )
             }
+            persistSelection()
         }
     }
 

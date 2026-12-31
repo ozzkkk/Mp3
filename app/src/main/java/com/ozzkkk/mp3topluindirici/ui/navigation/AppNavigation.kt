@@ -54,6 +54,7 @@ fun Mp3Navigation(
                     validatePlaylistUrl = appContainer.validatePlaylistUrl,
                     youtubePlaylistRepository = appContainer.youtubePlaylistRepository,
                     workScheduler = appContainer.queueWorkScheduler,
+                    lastPlaylistStore = appContainer.lastPlaylistStore,
                 )
             }
             PlaylistLinkScreen(viewModel = viewModel, onBack = navController::popBackStack)
