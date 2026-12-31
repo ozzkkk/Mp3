@@ -15,10 +15,10 @@ jobs:
 
     steps:
       - name: Depoyu çek
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: JDK 17 kur
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -34,7 +34,17 @@ jobs:
         run: chmod +x gradlew
 
       - name: Debug APK derle, birim testleri ve lint çalıştır
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug 2>&1 | tee gradle-build.log
+
+      - name: Derleme hatalarını özetle
+        if: failure()
+        run: |
+          if [ -f gradle-build.log ]; then
+            grep -E "^(e: |FAILURE:|> Task .* FAILED|What went wrong:|Execution failed|.*\.kt:[0-9]+:[0-9]+)" gradle-build.log \
+              | head -n 30 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
 
       - name: APK sonucunu raporla
         run: |
@@ -50,7 +60,7 @@ jobs:
 
       - name: Test raporlarını yükle
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: test-reports
           path: |
@@ -59,7 +69,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Debug APK'yi yükle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
