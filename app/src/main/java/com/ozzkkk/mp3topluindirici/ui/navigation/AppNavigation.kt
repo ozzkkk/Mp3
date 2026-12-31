@@ -1,0 +1,93 @@
+package com.ozzkkk.mp3topluindirici.ui.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.ozzkkk.mp3topluindirici.di.AppContainer
+import com.ozzkkk.mp3topluindirici.di.rememberAppViewModel
+import com.ozzkkk.mp3topluindirici.domain.model.AppThemeMode
+import com.ozzkkk.mp3topluindirici.ui.feature.AudioSettingsScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.AudioSettingsViewModel
+import com.ozzkkk.mp3topluindirici.ui.feature.DownloadsScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.DownloadsViewModel
+import com.ozzkkk.mp3topluindirici.ui.feature.LocalAudioScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.PlaylistLinkScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.PlaylistLinkViewModel
+import com.ozzkkk.mp3topluindirici.ui.feature.QueueScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.QueueViewModel
+import com.ozzkkk.mp3topluindirici.ui.feature.SettingsScreen
+import com.ozzkkk.mp3topluindirici.ui.home.HomeMenuItem
+import com.ozzkkk.mp3topluindirici.ui.home.HomeScreen
+
+const val HOME_ROUTE = "home"
+
+/** Uygulama içi gezinme: ana ekran ve altı menü bölümü. */
+@Composable
+fun Mp3Navigation(
+    container: AppContainer,
+    themeMode: AppThemeMode,
+    onThemeModeChange: (AppThemeMode) -> Unit,
+    queueCount: Int,
+    modifier: Modifier = Modifier,
+    navController: NavHostController = rememberNavController(),
+) {
+    NavHost(
+        navController = navController,
+        startDestination = HOME_ROUTE,
+        modifier = modifier,
+    ) {
+        composable(HOME_ROUTE) {
+            HomeScreen(
+                onNavigate = navController::navigate,
+                queueCount = queueCount,
+            )
+        }
+
+        composable(HomeMenuItem.PLAYLIST_LINK.route) {
+            val viewModel = rememberAppViewModel(container) { appContainer ->
+                PlaylistLinkViewModel(
+                    appContainer.playlistRepository,
+                    appContainer.queueRepository,
+                    appContainer.validatePlaylistUrl,
+                )
+            }
+            PlaylistLinkScreen(viewModel = viewModel, onBack = navController::popBackStack)
+        }
+
+        composable(HomeMenuItem.LOCAL_AUDIO.route) {
+            LocalAudioScreen(onBack = navController::popBackStack)
+        }
+
+        composable(HomeMenuItem.QUEUE.route) {
+            val viewModel = rememberAppViewModel(container) { appContainer ->
+                QueueViewModel(appContainer.queueRepository)
+            }
+            QueueScreen(viewModel = viewModel, onBack = navController::popBackStack)
+        }
+
+        composable(HomeMenuItem.DOWNLOADS.route) {
+            val viewModel = rememberAppViewModel(container) { appContainer ->
+                DownloadsViewModel(appContainer.downloadsRepository)
+            }
+            DownloadsScreen(onBack = navController::popBackStack)
+        }
+
+        composable(HomeMenuItem.AUDIO_SETTINGS.route) {
+            val viewModel = rememberAppViewModel(container) { appContainer ->
+                AudioSettingsViewModel(appContainer.audioSettingsRepository)
+            }
+            AudioSettingsScreen(viewModel = viewModel, onBack = navController::popBackStack)
+        }
+
+        composable(HomeMenuItem.SETTINGS.route) {
+            SettingsScreen(
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
+                onBack = navController::popBackStack,
+            )
+        }
+    }
+}

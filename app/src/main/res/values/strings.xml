@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MP3 Toplu İndirici</string>
+    <string name="error_url_empty">Lütfen bir liste bağlantısı girin.</string>
+    <string name="error_url_scheme">Bağlantı http veya https ile başlamalıdır.</string>
+    <string name="error_url_host">Yalnızca YouTube liste bağlantıları desteklenir.</string>
+    <string name="error_url_playlist_id">Bağlantıda liste kimliği (list=…) bulunamadı.</string>
+</resources>
