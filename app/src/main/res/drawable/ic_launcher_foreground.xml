@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Merkezde müzik notası ve indirme oku -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M62,30v29.2c-1.9,-1.1 -4.1,-1.7 -6.5,-1.7c-7.2,0 -13,5.8 -13,13s5.8,13 13,13s13,-5.8 13,-13V42h10v-12L62,30zM55.5,77c-3.6,0 -6.5,-2.9 -6.5,-6.5S51.9,64 55.5,64S62,66.9 62,70.5S59.1,77 55.5,77z" />
+    <path
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M30,48h6v12h6l-9,9l-9,-9h6V48z" />
+</vector>

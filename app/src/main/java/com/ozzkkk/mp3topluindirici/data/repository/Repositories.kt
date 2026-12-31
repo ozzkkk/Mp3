@@ -1,0 +1,102 @@
+package com.ozzkkk.mp3topluindirici.data.repository
+
+import com.ozzkkk.mp3topluindirici.domain.model.AppThemeMode
+import com.ozzkkk.mp3topluindirici.domain.model.AudioSettings
+import com.ozzkkk.mp3topluindirici.domain.model.DownloadedAudio
+import com.ozzkkk.mp3topluindirici.domain.model.LocalAudioFile
+import com.ozzkkk.mp3topluindirici.domain.model.PlaylistLink
+import com.ozzkkk.mp3topluindirici.domain.model.QueueItem
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/*
+ * 1. aşama sözleşmeleri: arayüz ve durum yönetimi bu arayüzler üzerinden konuşur.
+ * Sonraki aşamalarda gerçek uygulamalar (DataStore, Room, MediaStore, indirme motoru,
+ * FFmpeg/dönüştürücü) bu sözleşmeleri uygulayarak arayüzü değiştirmeden devreye girebilir.
+ */
+
+interface PlaylistRepository {
+    fun observeDrafts(): StateFlow<List<PlaylistLink>>
+    suspend fun addDraft(link: PlaylistLink)
+}
+
+interface QueueRepository {
+    fun observeItems(): StateFlow<List<QueueItem>>
+    suspend fun enqueue(item: QueueItem)
+}
+
+interface LocalAudioRepository {
+    fun observeFiles(): StateFlow<List<LocalAudioFile>>
+}
+
+interface DownloadsRepository {
+    fun observeDownloads(): StateFlow<List<DownloadedAudio>>
+}
+
+interface AudioSettingsRepository {
+    fun observeSettings(): StateFlow<AudioSettings>
+    suspend fun updateSettings(transform: (AudioSettings) -> AudioSettings)
+}
+
+interface AppPreferencesRepository {
+    fun observeThemeMode(): StateFlow<AppThemeMode>
+    suspend fun setThemeMode(mode: AppThemeMode)
+}
+
+/** Bağlantı taslaklarını bellekte tutan geçici uygulama. */
+class InMemoryPlaylistRepository : PlaylistRepository {
+    private val drafts = MutableStateFlow<List<PlaylistLink>>(emptyList())
+    override fun observeDrafts(): StateFlow<List<PlaylistLink>> = drafts.asStateFlow()
+    override suspend fun addDraft(link: PlaylistLink) {
+        drafts.update { current ->
+            if (current.any { it.url == link.url }) current else current + link
+        }
+    }
+}
+
+/** Kuyruğu bellekte tutan geçici uygulama; gerçek iş yürütme yapmaz. */
+class InMemoryQueueRepository : QueueRepository {
+    private val items = MutableStateFlow<List<QueueItem>>(emptyList())
+    override fun observeItems(): StateFlow<List<QueueItem>> = items.asStateFlow()
+    override suspend fun enqueue(item: QueueItem) {
+        items.update { current ->
+            if (current.any { it.sourceUrl == item.sourceUrl && it.sourceUrl != null }) {
+                current
+            } else {
+                current + item
+            }
+        }
+    }
+}
+
+/** Yerel dosya erişimi henüz etkin değil; boş liste döndürür. */
+class StubLocalAudioRepository : LocalAudioRepository {
+    private val files = MutableStateFlow<List<LocalAudioFile>>(emptyList())
+    override fun observeFiles(): StateFlow<List<LocalAudioFile>> = files.asStateFlow()
+}
+
+/** İndirilenler henüz etkin değil; boş liste döndürür. */
+class StubDownloadsRepository : DownloadsRepository {
+    private val downloads = MutableStateFlow<List<DownloadedAudio>>(emptyList())
+    override fun observeDownloads(): StateFlow<List<DownloadedAudio>> = downloads.asStateFlow()
+}
+
+/** Ses tercihlerini bellekte tutan geçici uygulama; ileride DataStore'a taşınacaktır. */
+class InMemoryAudioSettingsRepository : AudioSettingsRepository {
+    private val settings = MutableStateFlow(AudioSettings())
+    override fun observeSettings(): StateFlow<AudioSettings> = settings.asStateFlow()
+    override suspend fun updateSettings(transform: (AudioSettings) -> AudioSettings) {
+        settings.update(transform)
+    }
+}
+
+/** Tema tercihini bellekte tutan geçici uygulama; ileride DataStore'a taşınacaktır. */
+class InMemoryAppPreferencesRepository : AppPreferencesRepository {
+    private val themeMode = MutableStateFlow(AppThemeMode.SYSTEM)
+    override fun observeThemeMode(): StateFlow<AppThemeMode> = themeMode.asStateFlow()
+    override suspend fun setThemeMode(mode: AppThemeMode) {
+        themeMode.value = mode
+    }
+}

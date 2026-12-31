@@ -1,0 +1,98 @@
+name: Android CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Derle, test et ve lint çalıştır
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu çek
+        uses: actions/checkout@v5
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Android SDK kur
+        uses: android-actions/setup-android@v4
+
+      - name: Gerekli SDK bileşenlerini yükle
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Gradle wrapper iznini ayarla
+        run: chmod +x gradlew
+
+      - name: Debug APK derle, birim testleri ve lint çalıştır
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug 2>&1 | tee gradle-build.log
+
+      - name: Derleme hatalarını özetle
+        if: failure()
+        run: |
+          if [ -f gradle-build.log ]; then
+            grep -E "^(e: |FAILURE:|> Task .* FAILED|What went wrong:|Execution failed|.*\.kt:[0-9]+:[0-9]+)" gradle-build.log \
+              | head -n 30 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
+              root = ET.parse(path).getroot()
+              for case in root.findall('testcase'):
+                  for fail in list(case.findall('failure')) + list(case.findall('error')):
+                      msg = (fail.get('message') or '').replace('\n', ' ')[:300]
+                      body = (fail.text or '').strip().splitlines()[:6]
+                      detail = ' | '.join(body)[:400]
+                      print(f"::error::{case.get('classname')}.{case.get('name')}: {msg} :: {detail}")
+          PY
+
+      - name: APK sonucunu raporla
+        run: |
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error::APK dosyası bulunamadı."
+            exit 1
+          fi
+          echo "=== APK DERLEME BAŞARILI ==="
+          ls -lh "$APK"
+          SIZE=$(stat -c%s "$APK")
+          HASH=$(sha256sum "$APK" | awk '{print $1}')
+          echo "Dosya: $APK"
+          echo "::notice title=APK Derleme Başarılı::$APK · ${SIZE} bayt · SHA-256: ${HASH}"
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          total = failed = 0
+          for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
+              root = ET.parse(path).getroot()
+              total += int(root.get('tests', 0))
+              failed += int(root.get('failures', 0)) + int(root.get('errors', 0))
+          print(f"::notice title=Birim Testleri::{total} test çalıştırıldı, {failed} başarısız")
+          PY
+
+      - name: Test raporlarını yükle
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
+
+      - name: Debug APK'yi yükle
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
