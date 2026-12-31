@@ -60,7 +60,7 @@ jobs:
 
       - name: Test raporlarını yükle
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: |
@@ -69,7 +69,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Debug APK'yi yükle
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
