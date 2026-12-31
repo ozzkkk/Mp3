@@ -1,10 +1,17 @@
 package com.ozzkkk.mp3topluindirici.di
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ozzkkk.mp3topluindirici.BuildConfig
+import com.ozzkkk.mp3topluindirici.data.local.Mp3Database
+import com.ozzkkk.mp3topluindirici.data.local.RoomQueueRepository
+import com.ozzkkk.mp3topluindirici.data.remote.youtube.HttpYouTubeApiService
+import com.ozzkkk.mp3topluindirici.data.remote.youtube.YouTubeDataApiRepository
+import com.ozzkkk.mp3topluindirici.data.remote.youtube.YouTubePlaylistRepository
 import com.ozzkkk.mp3topluindirici.data.repository.AppPreferencesRepository
 import com.ozzkkk.mp3topluindirici.data.repository.AudioSettingsRepository
 import com.ozzkkk.mp3topluindirici.data.repository.DownloadsRepository
@@ -17,7 +24,15 @@ import com.ozzkkk.mp3topluindirici.data.repository.PlaylistRepository
 import com.ozzkkk.mp3topluindirici.data.repository.QueueRepository
 import com.ozzkkk.mp3topluindirici.data.repository.StubDownloadsRepository
 import com.ozzkkk.mp3topluindirici.data.repository.StubLocalAudioRepository
+import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
+import com.ozzkkk.mp3topluindirici.work.PlaceholderQueueTaskExecutor
+import com.ozzkkk.mp3topluindirici.work.QueueTaskExecutor
+import com.ozzkkk.mp3topluindirici.work.QueueWorkScheduler
+import com.ozzkkk.mp3topluindirici.work.WorkManagerQueueScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /** Uygulama genelinde bağımlılıkların tek giriş noktası (elle bağımlılık enjeksiyonu). */
 interface AppContainer {
@@ -28,16 +43,52 @@ interface AppContainer {
     val audioSettingsRepository: AudioSettingsRepository
     val appPreferencesRepository: AppPreferencesRepository
     val validatePlaylistUrl: ValidatePlaylistUrlUseCase
+    val youtubePlaylistRepository: YouTubePlaylistRepository
+    val permissionPolicy: AudioSourcePermissionPolicy
+    val queueTaskExecutor: QueueTaskExecutor
+    val queueWorkScheduler: QueueWorkScheduler
+    val applicationScope: CoroutineScope
 }
 
-class DefaultAppContainer : AppContainer {
+class DefaultAppContainer(
+    context: Context? = null,
+) : AppContainer {
+    override val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val database by lazy { Mp3Database.create(requireNotNull(context)) }
+
     override val playlistRepository = InMemoryPlaylistRepository()
-    override val queueRepository = InMemoryQueueRepository()
+
+    /** Context verildiğinde kuyruk Room'da saklanır; yoksa bellek içi yedek kullanılır. */
+    override val queueRepository: QueueRepository by lazy {
+        if (context != null) {
+            RoomQueueRepository(database.queueItemDao(), applicationScope)
+        } else {
+            InMemoryQueueRepository()
+        }
+    }
+
     override val localAudioRepository: LocalAudioRepository = StubLocalAudioRepository()
     override val downloadsRepository: DownloadsRepository = StubDownloadsRepository()
     override val audioSettingsRepository = InMemoryAudioSettingsRepository()
     override val appPreferencesRepository = InMemoryAppPreferencesRepository()
     override val validatePlaylistUrl = ValidatePlaylistUrlUseCase()
+
+    /** API anahtarı kaynak koda yazılmaz; derleme zamanında BuildConfig'e enjekte edilir. */
+    override val youtubePlaylistRepository: YouTubePlaylistRepository by lazy {
+        YouTubeDataApiRepository(
+            apiService = HttpYouTubeApiService(),
+            apiKeyProvider = { BuildConfig.YOUTUBE_API_KEY },
+        )
+    }
+
+    override val permissionPolicy = AudioSourcePermissionPolicy()
+    override val queueTaskExecutor: QueueTaskExecutor by lazy {
+        PlaceholderQueueTaskExecutor(permissionPolicy)
+    }
+    override val queueWorkScheduler: QueueWorkScheduler by lazy {
+        WorkManagerQueueScheduler(requireNotNull(context), permissionPolicy)
+    }
 }
 
 /** Composable ekranlar için kapsayıcıdan ViewModel oluşturan yardımcı. */

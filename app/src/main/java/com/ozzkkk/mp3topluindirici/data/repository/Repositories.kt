@@ -25,6 +25,16 @@ interface PlaylistRepository {
 interface QueueRepository {
     fun observeItems(): StateFlow<List<QueueItem>>
     suspend fun enqueue(item: QueueItem)
+    suspend fun enqueueAll(items: List<QueueItem>)
+    suspend fun updateProgress(id: String, progress: Int)
+    suspend fun setStatus(
+        id: String,
+        status: QueueItemStatus,
+        progress: Int = 0,
+        errorMessage: String? = null,
+    )
+    suspend fun retry(id: String)
+    suspend fun delete(id: String)
 }
 
 interface LocalAudioRepository {
@@ -56,10 +66,11 @@ class InMemoryPlaylistRepository : PlaylistRepository {
     }
 }
 
-/** Kuyruğu bellekte tutan geçici uygulama; gerçek iş yürütme yapmaz. */
+/** Kuyruğu bellekte tutan uygulama (testler ve yedek kullanım için); gerçek iş yürütme yapmaz. */
 class InMemoryQueueRepository : QueueRepository {
     private val items = MutableStateFlow<List<QueueItem>>(emptyList())
     override fun observeItems(): StateFlow<List<QueueItem>> = items.asStateFlow()
+
     override suspend fun enqueue(item: QueueItem) {
         items.update { current ->
             if (current.any { it.sourceUrl == item.sourceUrl && it.sourceUrl != null }) {
@@ -68,6 +79,62 @@ class InMemoryQueueRepository : QueueRepository {
                 current + item
             }
         }
+    }
+
+    override suspend fun enqueueAll(newItems: List<QueueItem>) {
+        newItems.forEach { enqueue(it) }
+    }
+
+    override suspend fun updateProgress(id: String, progress: Int) {
+        items.update { current ->
+            current.map {
+                if (it.id == id) it.copy(progress = progress.coerceIn(0, 100)) else it
+            }
+        }
+    }
+
+    override suspend fun setStatus(
+        id: String,
+        status: QueueItemStatus,
+        progress: Int,
+        errorMessage: String?,
+    ) {
+        items.update { current ->
+            current.map {
+                if (it.id == id) {
+                    it.copy(
+                        status = status,
+                        progress = progress.coerceIn(0, 100),
+                        errorMessage = errorMessage,
+                        updatedAtMillis = System.currentTimeMillis(),
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    override suspend fun retry(id: String) {
+        items.update { current ->
+            current.map {
+                if (it.id == id && it.status == QueueItemStatus.FAILED) {
+                    it.copy(
+                        status = QueueItemStatus.PLANNED,
+                        progress = 0,
+                        errorMessage = null,
+                        retryCount = it.retryCount + 1,
+                        updatedAtMillis = System.currentTimeMillis(),
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    override suspend fun delete(id: String) {
+        items.update { current -> current.filterNot { it.id == id } }
     }
 }
 

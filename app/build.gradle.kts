@@ -1,9 +1,35 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
+/**
+ * YouTube Data API anahtarı kaynak koda yazılmaz.
+ * Öncelik sırası: Gradle özelliği (-PYOUTUBE_API_KEY=...) → local.properties → ortam değişkeni.
+ * Anahtar yoksa uygulama açılır; liste okuma ekranı kurulum bilgisini gösterir.
+ */
+fun resolveYouTubeApiKey(): String {
+    val fromGradleProperty = project.findProperty("YOUTUBE_API_KEY") as String?
+    val fromLocalProperties = runCatching {
+        val localFile = rootProject.file("local.properties")
+        if (localFile.exists()) {
+            Properties().apply { localFile.inputStream().use { load(it) } }
+                .getProperty("YOUTUBE_API_KEY")
+        } else {
+            null
+        }
+    }.getOrNull()
+    val fromEnvironment = System.getenv("YOUTUBE_API_KEY")
+    val raw = fromGradleProperty?.takeIf { it.isNotBlank() }
+        ?: fromLocalProperties?.takeIf { it.isNotBlank() }
+        ?: fromEnvironment?.takeIf { it.isNotBlank() }
+        ?: ""
+    return raw.replace("\\", "\\\\").replace("\"", "\\\"")
+}
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -14,8 +40,9 @@ android {
         applicationId = "com.ozzkkk.mp3topluindirici"
         minSdk = 26 // Android 8.0 (Oreo)
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"${resolveYouTubeApiKey()}\"")
     }
 
     buildTypes {
@@ -35,6 +62,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -61,7 +89,13 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.gson)
+    implementation(libs.coil.compose)
     implementation(libs.kotlinx.coroutines.android)
+    ksp(libs.androidx.room.compiler)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

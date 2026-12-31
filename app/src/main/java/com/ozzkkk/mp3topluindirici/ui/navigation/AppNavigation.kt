@@ -49,9 +49,11 @@ fun Mp3Navigation(
         composable(HomeMenuItem.PLAYLIST_LINK.route) {
             val viewModel = rememberAppViewModel(container) { appContainer ->
                 PlaylistLinkViewModel(
-                    appContainer.playlistRepository,
-                    appContainer.queueRepository,
-                    appContainer.validatePlaylistUrl,
+                    playlistRepository = appContainer.playlistRepository,
+                    queueRepository = appContainer.queueRepository,
+                    validatePlaylistUrl = appContainer.validatePlaylistUrl,
+                    youtubePlaylistRepository = appContainer.youtubePlaylistRepository,
+                    workScheduler = appContainer.queueWorkScheduler,
                 )
             }
             PlaylistLinkScreen(viewModel = viewModel, onBack = navController::popBackStack)
@@ -63,7 +65,10 @@ fun Mp3Navigation(
 
         composable(HomeMenuItem.QUEUE.route) {
             val viewModel = rememberAppViewModel(container) { appContainer ->
-                QueueViewModel(appContainer.queueRepository)
+                QueueViewModel(
+                    queueRepository = appContainer.queueRepository,
+                    workScheduler = appContainer.queueWorkScheduler,
+                )
             }
             QueueScreen(viewModel = viewModel, onBack = navController::popBackStack)
         }

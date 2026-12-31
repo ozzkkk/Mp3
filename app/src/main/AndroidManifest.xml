@@ -4,6 +4,7 @@
     <!-- 1. aşamada ağ, depolama veya medya izni istenmez; gerçek işlemler sonraki aşamada eklenecektir. -->
 
     <application
+        android:name=".Mp3Application"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

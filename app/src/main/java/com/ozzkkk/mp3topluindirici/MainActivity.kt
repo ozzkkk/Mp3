@@ -10,7 +10,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            Mp3App()
+            Mp3App(container = (application as Mp3Application).container)
         }
     }
 }
