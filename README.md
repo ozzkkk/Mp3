@@ -105,6 +105,18 @@ app/src/main/java/com/ozzkkk/mp3topluindirici/
 `QueueWorkScheduler` yalnızca izin doğrulanmış kaynaklar için arka plan işi oluşturur.
 Bu aşamada `PlaceholderQueueTaskExecutor` hiçbir ses dosyası indirmez.
 
+## İzinler (AndroidManifest.xml)
+
+| İzin | Neden |
+| --- | --- |
+| `android.permission.INTERNET` | YouTube Data API v3 meta verilerini HTTPS üzerinden okumak için zorunludur. İzin yoksa istekler `Permission denied (missing INTERNET permission?)` hatasıyla düşer. |
+| `android.permission.ACCESS_NETWORK_STATE` | Bağlantı durumunu okuyup kullanıcıya anlaşılır hata göstermek için. |
+
+`android:usesCleartextTraffic="false"` ile yalnızca HTTPS'e izin verilir; API anahtarı düz metin bir
+bağlantı üzerinden gönderilmez. Depolama/medya izinleri istenmez (indirme henüz yok).
+
+CI, derleme sonrası `aapt2 dump permissions` ile **INTERNET izninin APK'ya gerçekten girdiğini** doğrular.
+
 ## Derleme ve test
 
 ```bash
@@ -115,6 +127,17 @@ Bu aşamada `PlaceholderQueueTaskExecutor` hiçbir ses dosyası indirmez.
 
 GitHub Actions (`Android CI`) her gönderimde JDK 17 + Android SDK 35 ile APK derler,
 birim testlerini ve lint kontrollerini çalıştırır, APK'yi **Artifacts** bölümüne yükler.
+
+### Canlı YouTube bağlantı testi
+
+`YouTubeLiveApiTest`, uygulamanın gerçek HTTP katmanıyla herkese açık bir oynatma listesini okur
+(liste → parçalar → süre → kapak görseli). `YOUTUBE_API_KEY` tanımlıysa çalışır, değilse atlanır:
+
+```bash
+YOUTUBE_API_KEY=YOUR_API_KEY ./gradlew testDebugUnitTest --tests '*YouTubeLiveApiTest'
+```
+
+CI'da secret mevcut olduğu için bu test her derlemede gerçek API'ye bağlanır.
 
 ## Yol haritası
 

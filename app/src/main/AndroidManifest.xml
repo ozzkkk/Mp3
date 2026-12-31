@@ -2,7 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 1. aşamada ağ, depolama veya medya izni istenmez; gerçek işlemler sonraki aşamada eklenecektir. -->
+    <!--
+        Ağ erişimi: YouTube Data API v3 meta verileri (playlists, playlistItems, videos) yalnızca HTTPS
+        üzerinden okunur. İzin yoksa istekler "Permission denied (missing INTERNET permission?)" ile düşer.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Ağ durumunu okuyarak bağlantı yokken kullanıcıya anlaşılır hata göstermek için. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".Mp3Application"
@@ -11,7 +17,8 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Mp3TopluIndirici">
+        android:theme="@style/Theme.Mp3TopluIndirici"
+        android:usesCleartextTraffic="false">
 
         <!-- WorkManager on-demand başlatma: Mp3Application WorkerFactory'si ile yapılandırılır. -->
         <provider
