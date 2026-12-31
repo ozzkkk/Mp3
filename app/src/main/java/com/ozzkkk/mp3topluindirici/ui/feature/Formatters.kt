@@ -22,6 +22,7 @@ fun statusLabel(status: QueueItemStatus): String = when (status) {
     QueueItemStatus.RUNNING -> "İşlenen"
     QueueItemStatus.COMPLETED -> "Tamamlandı"
     QueueItemStatus.FAILED -> "Başarısız"
+    QueueItemStatus.PAUSED -> "Duraklatıldı"
 }
 
 fun filterLabel(filter: QueueStatusFilter): String = when (filter) {

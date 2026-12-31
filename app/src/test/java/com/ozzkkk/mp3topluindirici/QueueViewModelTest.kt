@@ -8,6 +8,9 @@ import com.ozzkkk.mp3topluindirici.ui.feature.QueueViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.filterLabel
 import com.ozzkkk.mp3topluindirici.ui.feature.formatDuration
 import com.ozzkkk.mp3topluindirici.ui.feature.statusLabel
+import com.ozzkkk.mp3topluindirici.domain.model.QueueItemKind
+import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
+import com.ozzkkk.mp3topluindirici.work.QueueEngine
 import com.ozzkkk.mp3topluindirici.work.QueueWorkScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -26,7 +29,10 @@ class QueueViewModelTest {
     private fun item(id: String, status: QueueItemStatus) = QueueItem(
         id = id,
         title = "Parça $id",
+        sourceUrl = "file:///tmp/parca-$id.mp3",
+        kind = QueueItemKind.LOCAL_CONVERSION,
         status = status,
+        updatedAtMillis = System.currentTimeMillis(),
         progress = when (status) {
             QueueItemStatus.RUNNING -> 40
             QueueItemStatus.COMPLETED -> 100
@@ -83,13 +89,15 @@ class QueueViewModelTest {
             }
             override fun cancel(itemId: String) = Unit
         }
-        val vm = QueueViewModel(repository, scheduler)
+        val engine = QueueEngine(repository, scheduler, AudioSourcePermissionPolicy())
+        val vm = QueueViewModel(repository, engine)
 
         vm.retry("1")
         advanceUntilIdle()
 
-        assertEquals(QueueItemStatus.PLANNED, repository.observeItems().first().first().status)
-        assertEquals(1, repository.observeItems().first().first().retryCount)
+        val retried = repository.observeItems().first().first { it.id == "1" }
+        assertEquals(QueueItemStatus.WAITING, retried.status)
+        assertEquals(1, retried.retryCount)
         assertEquals(listOf("1"), scheduler.attempted)
 
         vm.delete("2")

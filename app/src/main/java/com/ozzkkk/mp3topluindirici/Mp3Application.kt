@@ -3,6 +3,7 @@ package com.ozzkkk.mp3topluindirici
 import android.app.Application
 import android.util.Log
 import androidx.work.Configuration
+import kotlinx.coroutines.launch
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -15,6 +16,14 @@ import com.ozzkkk.mp3topluindirici.work.Mp3WorkerFactory
 class Mp3Application : Application(), Configuration.Provider, ImageLoaderFactory {
 
     val container: AppContainer by lazy { DefaultAppContainer(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Uygulama kapanırken yarıda kalan işlemler "Duraklatıldı" durumuna alınır; kuyruk kaybolmaz.
+        container.applicationScope.launch {
+            container.queueEngine.recoverInterrupted()
+        }
+    }
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()

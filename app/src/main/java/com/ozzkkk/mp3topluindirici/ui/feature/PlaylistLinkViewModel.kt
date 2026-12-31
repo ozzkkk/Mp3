@@ -17,7 +17,7 @@ import com.ozzkkk.mp3topluindirici.domain.model.QueueItemStatus
 import com.ozzkkk.mp3topluindirici.domain.usecase.PlaylistUrlError
 import com.ozzkkk.mp3topluindirici.domain.usecase.PlaylistUrlValidation
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
-import com.ozzkkk.mp3topluindirici.work.QueueWorkScheduler
+import com.ozzkkk.mp3topluindirici.work.QueueEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -48,7 +48,7 @@ class PlaylistLinkViewModel(
     private val queueRepository: QueueRepository,
     private val validatePlaylistUrl: ValidatePlaylistUrlUseCase,
     private val youtubePlaylistRepository: YouTubePlaylistRepository? = null,
-    private val workScheduler: QueueWorkScheduler? = null,
+    private val queueEngine: QueueEngine? = null,
     private val lastPlaylistStore: LastPlaylistStore? = null,
 ) : ViewModel() {
 
@@ -252,7 +252,7 @@ class PlaylistLinkViewModel(
         }
     }
 
-    /** Seçilen parçaları Room kuyruğuna aktarır ve izin kontrolünden geçenler için iş zamanlar. */
+    /** Seçilen parçaları Room kuyruğuna aktarır ve kuyruk motorunu çalıştırır. */
     fun onEnqueueSelected() {
         val state = formState.value
         val playlist = state.playlist ?: return
@@ -278,13 +278,14 @@ class PlaylistLinkViewModel(
                 )
             }
             queueRepository.enqueueAll(queueItems)
-            queueItems.forEach { workScheduler?.schedule(it) }
+            // Kuyruk motoru hemen çalışır: izinli kaynaklar planlanır, izinsizler açıklamayla işaretlenir.
+            val startResult = queueEngine?.startItems(queueItems.map { it.id })
             formState.update {
                 it.copy(
                     selectedVideoIds = emptySet(),
                     enqueuedCount = it.enqueuedCount + queueItems.size,
                     infoMessage = "${queueItems.size} parça kuyruğa aktarıldı. " +
-                        "YouTube ses indirmesi bu aşamada başlatılmaz.",
+                        (startResult?.message ?: "Kuyruk ekranından Başlat ile çalıştırabilirsiniz."),
                 )
             }
             persistSelection()

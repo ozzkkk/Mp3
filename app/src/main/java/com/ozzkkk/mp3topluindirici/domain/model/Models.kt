@@ -12,8 +12,26 @@ data class PlaylistLink(
 /** Kuyrukta bekleyen bir işlemin türü. */
 enum class QueueItemKind { PLAYLIST, LOCAL_CONVERSION, AUDIO_EDIT }
 
-/** Kuyruk işleminin durumu; indirme motoru bu durumları günceller. */
-enum class QueueItemStatus { PLANNED, WAITING, RUNNING, COMPLETED, FAILED }
+/** Kuyruk işleminin durumu; kuyruk motoru bu durumları günceller. */
+enum class QueueItemStatus {
+    /** Kuyruğa eklendi, henüz planlanmadı. */
+    PLANNED,
+
+    /** WorkManager'a planlandı, çalışmayı bekliyor. */
+    WAITING,
+
+    /** Şu anda işleniyor. */
+    RUNNING,
+
+    /** Tamamlandı. */
+    COMPLETED,
+
+    /** Başarısız (neden `errorMessage` alanında). */
+    FAILED,
+
+    /** Kullanıcı duraklattı; "Devam et" ile sürdürülebilir. */
+    PAUSED,
+}
 
 /** Kuyruk ekranındaki durum filtreleri. */
 enum class QueueStatusFilter { ALL, PENDING, RUNNING, COMPLETED, FAILED }
@@ -36,6 +54,15 @@ data class QueueItem(
 ) {
     val isPending: Boolean
         get() = status == QueueItemStatus.PLANNED || status == QueueItemStatus.WAITING
+
+    val isRunning: Boolean
+        get() = status == QueueItemStatus.RUNNING
+
+    /** Duraklatılmış veya hiç başlamamış işlemler başlatılabilir. */
+    val canStart: Boolean
+        get() = status == QueueItemStatus.PLANNED ||
+            status == QueueItemStatus.WAITING ||
+            status == QueueItemStatus.PAUSED
 }
 
 /** Cihazdaki yerel ses dosyası (1. aşamada boş liste). */

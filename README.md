@@ -183,9 +183,63 @@ listenin eskisini değiştirmesi, seçimlerin saklanması, temizleme ve boş kay
 > güvenceye alındı. Cihazda doğrulamak için: `adb logcat -b crash -s AndroidRuntime` ve
 > `adb shell dumpsys meminfo com.ozzkkk.mp3topluindirici`.
 
+## 3. Aşama: Kuyruk işlem motoru
+
+### İşlemler neden başlamıyordu?
+
+1. `AudioSourcePermissionPolicy.permissionFor()` **her kaynak için** `UNVERIFIED` döndürüyordu →
+   `canSchedule()` her zaman `false` → `WorkManagerQueueScheduler.schedule()` işi hiç oluşturmuyordu.
+   Bu yüzden WorkManager'da tek bir istek bile yoktu; kuyruk sonsuza kadar "Bekleyen · %0" kalıyordu.
+2. `QueueWorker`, işlemi `repository.observeItems().value` (boş başlayan `StateFlow` anlık görüntüsü)
+   üzerinden arıyordu → yarış durumunda işlem bulunamıyor, durum hiç güncellenmiyordu.
+3. Kuyrukta "Başlat" tetikleyicisi yoktu; iş planlama yalnızca sessizce `false` dönen tek bir çağrıydı.
+
+### Motor
+
+| Bileşen | Görev |
+| --- | --- |
+| `QueueEngine` | Bekleyen/duraklatılmış işlemleri başlatır, duraklatır (`pauseRunning`), sürdürür (`resumePaused`), yarıda kalanları kurtarır (`recoverInterrupted`). İzin verilmeyen kaynakları **açıklayıcı hata mesajıyla** `FAILED` işaretler. |
+| `QueueItemRunner` | Tek işlemi yürütür: `claimForRun` ile atomik sahiplenme → `RUNNING` → ilerleme kaydı → `COMPLETED`/`FAILED`. İkinci çalıştırma `Skipped` döner, yürütücü hiç çağrılmaz. |
+| `QueueWorker` | `CoroutineWorker`; işi `QueueItemRunner`'a devreder, ilerlemeyi `setProgress` ile WorkManager'a bildirir, hata metnini çıktı verisine yazar. |
+| `LocalAudioQueueTaskExecutor` | **Gerçek** yürütücü: yalnızca indirme izni doğrulanmış yerel ses dosyalarını okur (MP3 başlık doğrulaması) ve ilerlemeyi okunan baytlara göre bildirir. Ağdan indirme yapmaz. |
+| `WorkManagerQueueScheduler` | `enqueueUniqueWork(..., KEEP)` ile aynı işlemin iki kez planlanmasını engeller; yerel dosyalar için ağ şartı koymaz. |
+
+### Durum eşlemesi (Room ↔ ekran)
+
+| Durum | Anlamı | Ekran |
+| --- | --- | --- |
+| `PLANNED` | Kuyruğa eklendi, planlanmadı | Bekleyen · "İşlem bekliyor" |
+| `WAITING` | WorkManager'a planlandı | Bekleyen · "Sıraya alındı" |
+| `RUNNING` | İşleniyor | İşlenen · ilerleme yüzdesi |
+| `COMPLETED` | Tamamlandı (%100) | Tamamlandı |
+| `FAILED` | Başarısız | Başarısız · hata mesajı + "Yeniden dene" |
+| `PAUSED` | Duraklatıldı | Bekleyen · "Devam et" ile sürdürülebilir |
+
+Kuyruk ekranında **Başlat / Duraklat / Devam et** düğmeleri ve dört durumun gerçek sayaçları vardır.
+Uygulama kapanıp açıldığında kuyruk Room'dan aynen geri gelir; yarıda kalan `RUNNING` işlemler
+2 dakikadan eski ise `PAUSED` durumuna alınır ve "Devam et" ile sürdürülür.
+
+### İzin sınırı (değişmedi)
+
+- YouTube ses indirmesi **yoktur**: `AudioSourcePermissionPolicy` YouTube kaynakları için izni hiçbir
+  zaman doğrulamaz, işlem planlanmaz ve kullanıcıya "YouTube ses indirmesi bu sürümde desteklenmiyor"
+  mesajı gösterilir. Kısıt/DRM aşımı yapılmaz.
+- Yerel dosya işlemleri (`LOCAL_CONVERSION`, `file://...`) gerçek yürütücüde gerçekten okunur;
+  ilerleme yüzdesi sahte değil, okunan bayt oranıdır.
+
+### Test kapsamı
+
+`QueueEngineTest` (JVM, 14 test): planlama, YouTube reddi ve mesajı, çift planlama engeli,
+duraklat/devam, kesinti kurtarma, gerçek MP3 dosyasıyla uçtan uca yürütme ve %100 ilerleme,
+eksik/bozuk dosya hataları, aynı işlemin iki kez çalıştırılmaması, çoklu dosya sırası.
+
+> Not: Depoda emülatör/gerçek cihaz yok; `adb logcat` çökme kaydı CI'da toplanamaz. Cihaz kontrolü
+> için: `adb logcat -b crash -s AndroidRuntime` ve `adb shell dumpsys jobscheduler | grep -i mp3`.
+
 ## Yol haritası
 
 - [x] 1. Aşama: Proje altyapısı, Türkçe arayüz, menüler, mimari, CI
 - [x] 2. Aşama: YouTube Data API liste okuma, parça seçimi, Room kuyruğu, WorkManager altyapısı
-- [ ] 3. Aşama: İzinli kaynaklar için gerçek indirme/dönüştürme ve ilerleme takibi
-- [ ] 4. Aşama: Yerel ses dosyaları ve temel ses düzenleme
+- [x] 3. Aşama: Kuyruk işlem motoru (planlama, ilerleme, duraklat/devam, hata mesajları)
+- [ ] 4. Aşama: İzinli kaynaklar için gerçek indirme/dönüştürme ve ilerleme takibi
+- [ ] 5. Aşama: Yerel ses dosyaları ve temel ses düzenleme

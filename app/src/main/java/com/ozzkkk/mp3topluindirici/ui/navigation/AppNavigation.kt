@@ -53,7 +53,7 @@ fun Mp3Navigation(
                     queueRepository = appContainer.queueRepository,
                     validatePlaylistUrl = appContainer.validatePlaylistUrl,
                     youtubePlaylistRepository = appContainer.youtubePlaylistRepository,
-                    workScheduler = appContainer.queueWorkScheduler,
+                    queueEngine = appContainer.queueEngine,
                     lastPlaylistStore = appContainer.lastPlaylistStore,
                 )
             }
@@ -68,7 +68,7 @@ fun Mp3Navigation(
             val viewModel = rememberAppViewModel(container) { appContainer ->
                 QueueViewModel(
                     queueRepository = appContainer.queueRepository,
-                    workScheduler = appContainer.queueWorkScheduler,
+                    queueEngine = appContainer.queueEngine,
                 )
             }
             QueueScreen(viewModel = viewModel, onBack = navController::popBackStack)

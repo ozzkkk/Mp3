@@ -23,6 +23,14 @@ class RoomQueueRepository(
 
     override fun observeItems(): StateFlow<List<QueueItem>> = itemsState
 
+    override suspend fun getById(id: String): QueueItem? = withContext(Dispatchers.IO) {
+        dao.getById(id)?.toDomain()
+    }
+
+    override suspend fun claimForRun(id: String): Boolean = withContext(Dispatchers.IO) {
+        dao.claimForRun(id, System.currentTimeMillis()) > 0
+    }
+
     override suspend fun enqueue(item: QueueItem) = withContext(Dispatchers.IO) {
         val existing = dao.getAll()
         val duplicate = existing.any { stored ->

@@ -11,6 +11,8 @@ import com.ozzkkk.mp3topluindirici.domain.model.QueueItem
 import com.ozzkkk.mp3topluindirici.domain.model.QueueItemStatus
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
 import com.ozzkkk.mp3topluindirici.ui.feature.PlaylistLinkViewModel
+import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
+import com.ozzkkk.mp3topluindirici.work.QueueEngine
 import com.ozzkkk.mp3topluindirici.work.QueueWorkScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -57,7 +59,7 @@ class PlaylistLinkViewModelPhase2Test {
         youtubePlaylistRepository = object : YouTubePlaylistRepository {
             override suspend fun fetchPlaylist(url: String): PlaylistResult = result
         },
-        workScheduler = fakeScheduler,
+        queueEngine = QueueEngine(queueRepository, fakeScheduler, AudioSourcePermissionPolicy()),
     )
 
     @Test
@@ -99,8 +101,10 @@ class PlaylistLinkViewModelPhase2Test {
         assertEquals("Sanatçı A", queued.first().channelTitle)
         assertEquals(125_000L, queued.first().durationMillis)
         assertEquals("https://img/1.jpg", queued.first().thumbnailUrl)
-        assertEquals(QueueItemStatus.PLANNED, queued.first().status)
-        assertEquals(1, fakeScheduler.scheduled.size)
+        // 3. aşama: YouTube ses indirmesi desteklenmediği için işlem planlanmaz, açıklamayla işaretlenir.
+        assertEquals(QueueItemStatus.FAILED, queued.first().status)
+        assertTrue(queued.first().errorMessage!!.contains("YouTube"))
+        assertTrue(fakeScheduler.scheduled.isEmpty())
     }
 
     @Test
@@ -132,6 +136,7 @@ class PlaylistLinkViewModelPhase2Test {
         assertEquals("Sanatçı B", items[1].channelTitle)
         assertEquals(240_000L, items[1].durationMillis)
         assertEquals("https://img/2.jpg", items[1].thumbnailUrl)
-        assertTrue(items.all { it.isPending })
+        assertTrue(items.all { it.status == QueueItemStatus.FAILED })
+        assertTrue(items.all { !it.errorMessage.isNullOrBlank() })
     }
 }

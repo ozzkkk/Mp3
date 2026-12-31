@@ -25,6 +25,16 @@ interface PlaylistRepository {
 
 interface QueueRepository {
     fun observeItems(): StateFlow<List<QueueItem>>
+
+    /** Tek bir işlemi veritabanından okur (StateFlow anlık görüntüsüne bağlı kalmaz). */
+    suspend fun getById(id: String): QueueItem?
+
+    /**
+     * İşlemi çalıştırmak üzere atomik olarak sahiplenir: yalnızca `PLANNED`, `WAITING` veya
+     * `PAUSED` durumundaki satır `RUNNING` olur. Aynı işlemin iki kez başlatılmasını engeller.
+     */
+    suspend fun claimForRun(id: String): Boolean
+
     suspend fun enqueue(item: QueueItem)
     suspend fun enqueueAll(items: List<QueueItem>)
     suspend fun updateProgress(id: String, progress: Int)
@@ -71,6 +81,28 @@ class InMemoryPlaylistRepository : PlaylistRepository {
 class InMemoryQueueRepository : QueueRepository {
     private val items = MutableStateFlow<List<QueueItem>>(emptyList())
     override fun observeItems(): StateFlow<List<QueueItem>> = items.asStateFlow()
+
+    override suspend fun getById(id: String): QueueItem? = items.value.firstOrNull { it.id == id }
+
+    override suspend fun claimForRun(id: String): Boolean {
+        var claimed = false
+        items.update { current ->
+            current.map { item ->
+                if (item.id == id && item.canStart) {
+                    claimed = true
+                    item.copy(
+                        status = QueueItemStatus.RUNNING,
+                        progress = 0,
+                        errorMessage = null,
+                        updatedAtMillis = System.currentTimeMillis(),
+                    )
+                } else {
+                    item
+                }
+            }
+        }
+        return claimed
+    }
 
     override suspend fun enqueue(item: QueueItem) {
         items.update { current ->

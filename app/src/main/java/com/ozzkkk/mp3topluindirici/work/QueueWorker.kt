@@ -4,48 +4,45 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.ozzkkk.mp3topluindirici.di.AppContainer
-import com.ozzkkk.mp3topluindirici.domain.model.QueueItemStatus
 
 /**
  * Kuyruk işlemlerini arka planda yürüten WorkManager çalışanı.
  *
- * Durum ve ilerleme Room veritabanına yazılır; gerçek indirme yalnızca
- * [QueueTaskExecutor] izinli kaynak onayladığında gerçekleşir.
+ * Gerçek yürütme [QueueItemRunner] içindedir: işlem sahiplenilir, ilerleme ve durum Room'a
+ * yazılır, hata mesajı kullanıcıya gösterilmek üzere kaydedilir. Aynı işlem için ikinci bir
+ * çalıştırma başlarsa yürütücü hiç çağrılmaz ([QueueRunOutcome.Skipped]).
  */
 class QueueWorker(
     appContext: Context,
     params: WorkerParameters,
-    private val container: AppContainer,
+    private val runner: QueueItemRunner,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val itemId = inputData.getString(KEY_ITEM_ID) ?: return Result.failure()
-        val repository = container.queueRepository
-        val item = repository.observeItems().value.firstOrNull { it.id == itemId }
-            ?: return Result.failure()
 
-        return try {
-            repository.setStatus(itemId, QueueItemStatus.RUNNING, progress = 0)
-            container.queueTaskExecutor.execute(item) { progress ->
-                repository.updateProgress(itemId, progress)
-                setProgress(workDataOf(KEY_PROGRESS to progress))
-            }
-            repository.setStatus(itemId, QueueItemStatus.COMPLETED, progress = 100)
-            Result.success(workDataOf(KEY_ITEM_ID to itemId, KEY_PROGRESS to 100))
-        } catch (error: Exception) {
-            repository.setStatus(
-                id = itemId,
-                status = QueueItemStatus.FAILED,
-                progress = 0,
-                errorMessage = error.message ?: "İşlem başarısız oldu.",
+        return when (val outcome = runner.run(itemId) { progress ->
+            setProgress(workDataOf(KEY_PROGRESS to progress))
+        }) {
+            is QueueRunOutcome.Completed -> Result.success(
+                workDataOf(KEY_ITEM_ID to outcome.itemId, KEY_PROGRESS to 100),
             )
-            Result.failure(workDataOf(KEY_ITEM_ID to itemId))
+            is QueueRunOutcome.Failed -> Result.failure(
+                workDataOf(KEY_ITEM_ID to outcome.itemId, KEY_ERROR to outcome.message),
+            )
+            is QueueRunOutcome.Skipped -> Result.success(
+                workDataOf(KEY_ITEM_ID to outcome.itemId, KEY_SKIPPED to outcome.reason),
+            )
+            is QueueRunOutcome.NotFound -> Result.failure(
+                workDataOf(KEY_ERROR to "Kuyruk işlemi bulunamadı."),
+            )
         }
     }
 
     companion object {
         const val KEY_ITEM_ID = "queue_item_id"
         const val KEY_PROGRESS = "progress"
+        const val KEY_ERROR = "error_message"
+        const val KEY_SKIPPED = "skipped_reason"
     }
 }

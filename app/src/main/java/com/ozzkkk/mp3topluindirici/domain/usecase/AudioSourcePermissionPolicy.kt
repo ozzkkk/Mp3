@@ -12,9 +12,11 @@ enum class AudioSourceKind { YOUTUBE, PERMITTED_DIRECT, LOCAL_FILE }
 /**
  * Ses indirme altyapısı için izin politikası.
  *
- * YouTube kısıtlamaları veya DRM koruması asla aşılmaz; yalnızca indirme izni
- * açıkça doğrulanmış kaynaklar (ör. lisanslı doğrudan ses dosyaları) işlenebilir.
- * 2. aşamada gerçek ses indirme motoru bulunmadığından hiçbir kaynak indirilmez.
+ * YouTube kısıtlamaları veya DRM koruması asla aşılmaz. İzin yalnızca şu durumlarda verilir:
+ * - [AudioSourceKind.LOCAL_FILE]: kullanıcının kendi cihazındaki ses dosyası (açık kullanıcı izni).
+ * - [AudioSourceKind.PERMITTED_DIRECT]: `PERMITTED_HOSTS` listesinde açıkça yer alan, indirme izni
+ *   dokümante edilmiş doğrudan ses kaynakları (varsayılan liste boştur).
+ * YouTube linkleri hiçbir zaman indirme izni almaz; ses indirme motoru onları işlemez.
  */
 class AudioSourcePermissionPolicy {
 
@@ -24,9 +26,37 @@ class AudioSourcePermissionPolicy {
         else -> AudioSourceKind.PERMITTED_DIRECT
     }
 
-    /** 2. aşamada hiçbir kaynak için indirme izni onaylanmış değildir. */
-    fun permissionFor(kind: AudioSourceKind, sourceUrl: String?): DownloadPermission =
-        DownloadPermission.UNVERIFIED
+    /** İndirme izni yalnızca açıkça izinli kaynak türleri için verilir. */
+    fun permissionFor(kind: AudioSourceKind, sourceUrl: String?): DownloadPermission = when (kind) {
+        // Kullanıcının kendi dosyası: dosya seçimi açık izin sayılır, ağdan indirme yapılmaz.
+        AudioSourceKind.LOCAL_FILE -> DownloadPermission.GRANTED
+        // YouTube: kısıt/DRM aşımı yok; indirme izni asla doğrulanmış sayılmaz.
+        AudioSourceKind.YOUTUBE -> DownloadPermission.UNVERIFIED
+        // Doğrudan bağlantılar için yalnızca açık izin listesi geçerlidir (varsayılan: boş).
+        AudioSourceKind.PERMITTED_DIRECT -> {
+            val host = runCatching { java.net.URI(sourceUrl.orEmpty().trim()).host?.lowercase() }
+                .getOrNull()
+            if (host != null && host in PERMITTED_HOSTS) {
+                DownloadPermission.GRANTED
+            } else {
+                DownloadPermission.UNVERIFIED
+            }
+        }
+    }
+
+    /** İzin verilmeyen kaynak için kullanıcıya gösterilecek açıklama. */
+    fun blockedReason(item: QueueItem): String {
+        val kind = kindOf(item.kind, item.sourceUrl)
+        return when (kind) {
+            AudioSourceKind.YOUTUBE ->
+                "YouTube ses indirmesi bu sürümde desteklenmiyor: indirme izni doğrulanmadığı için " +
+                    "işlem başlatılmadı (kısıt/DRM aşımı yapılmaz)."
+            AudioSourceKind.PERMITTED_DIRECT ->
+                "Bu bağlantının indirme izni doğrulanmadı. Yalnızca izinli kaynaklar işlenebilir."
+            AudioSourceKind.LOCAL_FILE ->
+                "Yerel dosya kaynağı bulunamadı. İşlem için geçerli bir dosya yolu gerekir."
+        }
+    }
 
     fun canDownload(kind: AudioSourceKind, permission: DownloadPermission): Boolean =
         kind != AudioSourceKind.YOUTUBE && permission == DownloadPermission.GRANTED
@@ -46,6 +76,9 @@ class AudioSourcePermissionPolicy {
     }
 
     private companion object {
+        /** İndirme izni açıkça belgelenmiş doğrudan ses kaynakları; güvenlik için boş bırakılmıştır. */
+        val PERMITTED_HOSTS = emptySet<String>()
+
         val YOUTUBE_HOSTS = setOf(
             "youtube.com",
             "www.youtube.com",

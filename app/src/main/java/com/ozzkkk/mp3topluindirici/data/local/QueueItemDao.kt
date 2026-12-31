@@ -44,6 +44,17 @@ interface QueueItemDao {
     )
     suspend fun markForRetry(id: String, updatedAtMillis: Long)
 
+    /**
+     * İşlemi çalıştırmak üzere atomik olarak sahiplenir. Etkilenen satır sayısı 0 ise
+     * işlem başka bir çalıştırma tarafından alınmış (veya bitmiş) demektir.
+     */
+    @Query(
+        "UPDATE queue_items SET status = 'RUNNING', progress = 0, errorMessage = NULL, " +
+            "updatedAtMillis = :updatedAtMillis " +
+            "WHERE id = :id AND status IN ('PLANNED', 'WAITING', 'PAUSED')",
+    )
+    suspend fun claimForRun(id: String, updatedAtMillis: Long): Int
+
     @Query("DELETE FROM queue_items WHERE id = :id")
     suspend fun delete(id: String)
 }

@@ -30,7 +30,9 @@ import com.ozzkkk.mp3topluindirici.data.repository.StubDownloadsRepository
 import com.ozzkkk.mp3topluindirici.data.repository.StubLocalAudioRepository
 import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
-import com.ozzkkk.mp3topluindirici.work.PlaceholderQueueTaskExecutor
+import com.ozzkkk.mp3topluindirici.work.LocalAudioQueueTaskExecutor
+import com.ozzkkk.mp3topluindirici.work.QueueEngine
+import com.ozzkkk.mp3topluindirici.work.QueueItemRunner
 import com.ozzkkk.mp3topluindirici.work.QueueTaskExecutor
 import com.ozzkkk.mp3topluindirici.work.QueueWorkScheduler
 import com.ozzkkk.mp3topluindirici.work.WorkManagerQueueScheduler
@@ -52,6 +54,8 @@ interface AppContainer {
     val permissionPolicy: AudioSourcePermissionPolicy
     val queueTaskExecutor: QueueTaskExecutor
     val queueWorkScheduler: QueueWorkScheduler
+    val queueItemRunner: QueueItemRunner
+    val queueEngine: QueueEngine
     val applicationScope: CoroutineScope
 }
 
@@ -98,11 +102,22 @@ class DefaultAppContainer(
     }
 
     override val permissionPolicy = AudioSourcePermissionPolicy()
+
+    /** Gerçek yürütücü: yalnızca indirme izni doğrulanmış yerel ses dosyalarını işler. */
     override val queueTaskExecutor: QueueTaskExecutor by lazy {
-        PlaceholderQueueTaskExecutor(permissionPolicy)
+        LocalAudioQueueTaskExecutor(permissionPolicy)
     }
+
     override val queueWorkScheduler: QueueWorkScheduler by lazy {
         WorkManagerQueueScheduler(requireNotNull(context), permissionPolicy)
+    }
+
+    override val queueItemRunner: QueueItemRunner by lazy {
+        QueueItemRunner(queueRepository, queueTaskExecutor)
+    }
+
+    override val queueEngine: QueueEngine by lazy {
+        QueueEngine(queueRepository, queueWorkScheduler, permissionPolicy)
     }
 }
 

@@ -15,7 +15,7 @@ class Mp3WorkerFactory(
         workerClassName: String,
         workerParameters: WorkerParameters,
     ): ListenableWorker? = when (workerClassName) {
-        QueueWorker::class.java.name -> QueueWorker(appContext, workerParameters, container)
+        QueueWorker::class.java.name -> QueueWorker(appContext, workerParameters, container.queueItemRunner)
         else -> null
     }
 }

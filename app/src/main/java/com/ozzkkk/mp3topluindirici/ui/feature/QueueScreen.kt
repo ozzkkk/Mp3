@@ -19,8 +19,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -28,11 +32,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,11 +66,22 @@ fun QueueScreen(
     val visibleItems by viewModel.visibleItems.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val failedCount by viewModel.failedCount.collectAsStateWithLifecycle()
+    val counts by viewModel.counts.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(message) {
+        val text = message
+        if (text != null) {
+            snackbarHostState.showSnackbar(text)
+            viewModel.onMessageShown()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
     SectionScaffold(
         title = "Toplu işlem kuyruğu",
         onBack = onBack,
-        modifier = modifier,
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -89,6 +108,14 @@ fun QueueScreen(
             }
 
             if (items.isNotEmpty()) {
+                item {
+                    QueueControlCard(
+                        counts = counts,
+                        onStart = viewModel::onStartAll,
+                        onPause = viewModel::onPauseAll,
+                        onResume = viewModel::onResumeAll,
+                    )
+                }
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -132,12 +159,132 @@ fun QueueScreen(
                 }
                 item {
                     ComingSoonNote(
-                        text = "Kuyruk durumu Room'da saklanır ve WorkManager altyapısı hazırdır. " +
-                            "YouTube ses indirmesi bu aşamada başlatılmaz; yalnızca indirme izni bulunan kaynaklar işlenecektir.",
+                        text = "Kuyruk durumu Room'da saklanır, işlemler WorkManager ile arka planda yürütülür. " +
+                            "Gerçek yürütme yalnızca indirme izni doğrulanmış yerel ses dosyalarında çalışır; " +
+                            "YouTube ses indirmesi bu sürümde desteklenmez.",
                     )
                 }
             }
         }
+        }
+        SnackbarHost(hostState = snackbarHostState)
+    }
+}
+
+/** Kuyruk kontrol kartı: gerçek veritabanı sayaçları + Başlat / Duraklat / Devam et. */
+@Composable
+private fun QueueControlCard(
+    counts: QueueCounts,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Kuyruk durumu",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CountBadge("Bekleyen", counts.pending, Modifier.weight(1f))
+                CountBadge("İşlenen", counts.running, Modifier.weight(1f))
+                CountBadge("Tamamlanan", counts.completed, Modifier.weight(1f))
+                CountBadge("Başarısız", counts.failed, Modifier.weight(1f))
+            }
+            if (counts.paused > 0) {
+                Text(
+                    text = "${counts.paused} işlem duraklatıldı",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LinearProgressIndicator(
+                    progress = { counts.progressPercent / 100f },
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "%${counts.progressPercent}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onStart,
+                    enabled = counts.hasStartable,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Text("Başlat")
+                }
+                OutlinedButton(
+                    onClick = onPause,
+                    enabled = counts.hasActive,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Pause,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Text("Duraklat")
+                }
+                OutlinedButton(
+                    onClick = onResume,
+                    enabled = counts.hasPaused,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("Devam et")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountBadge(label: String, value: Int, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = value.toString(),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -207,11 +354,17 @@ private fun QueueItemCard(
                 )
             }
 
-            if (item.status == QueueItemStatus.FAILED && !item.errorMessage.isNullOrBlank()) {
+            if (!item.errorMessage.isNullOrBlank() &&
+                (item.status == QueueItemStatus.FAILED || item.status == QueueItemStatus.PAUSED)
+            ) {
                 Text(
                     text = item.errorMessage,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = if (item.status == QueueItemStatus.FAILED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
 
@@ -221,7 +374,18 @@ private fun QueueItemCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (item.retryCount > 0) "Deneme sayısı: ${item.retryCount + 1}" else "İşlem bekliyor",
+                    text = if (item.retryCount > 0) {
+                        "Deneme sayısı: ${item.retryCount + 1}"
+                    } else {
+                        when (item.status) {
+                            QueueItemStatus.PLANNED -> "İşlem bekliyor"
+                            QueueItemStatus.WAITING -> "Sıraya alındı"
+                            QueueItemStatus.RUNNING -> "İşleniyor..."
+                            QueueItemStatus.COMPLETED -> "Tamamlandı"
+                            QueueItemStatus.FAILED -> "Başarısız"
+                            QueueItemStatus.PAUSED -> "Duraklatıldı"
+                        }
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
