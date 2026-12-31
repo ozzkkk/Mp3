@@ -229,7 +229,7 @@ Uygulama kapanıp açıldığında kuyruk Room'dan aynen geri gelir; yarıda kal
 
 ### Test kapsamı
 
-`QueueEngineTest` (JVM, 14 test): planlama, YouTube reddi ve mesajı, çift planlama engeli,
+`QueueEngineTest` (JVM, 15 test): planlama, YouTube reddi ve mesajı, çift planlama engeli,
 duraklat/devam, kesinti kurtarma, gerçek MP3 dosyasıyla uçtan uca yürütme ve %100 ilerleme,
 eksik/bozuk dosya hataları, aynı işlemin iki kez çalıştırılmaması, çoklu dosya sırası.
 
