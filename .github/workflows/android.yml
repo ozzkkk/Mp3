@@ -66,8 +66,19 @@ jobs:
           fi
           echo "=== APK DERLEME BAŞARILI ==="
           ls -lh "$APK"
-          sha256sum "$APK"
+          SIZE=$(stat -c%s "$APK")
+          HASH=$(sha256sum "$APK" | awk '{print $1}')
           echo "Dosya: $APK"
+          echo "::notice title=APK Derleme Başarılı::$APK · ${SIZE} bayt · SHA-256: ${HASH}"
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          total = failed = 0
+          for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
+              root = ET.parse(path).getroot()
+              total += int(root.get('tests', 0))
+              failed += int(root.get('failures', 0)) + int(root.get('errors', 0))
+          print(f"::notice title=Birim Testleri::{total} test çalıştırıldı, {failed} başarısız")
+          PY
 
       - name: Test raporlarını yükle
         if: always()
