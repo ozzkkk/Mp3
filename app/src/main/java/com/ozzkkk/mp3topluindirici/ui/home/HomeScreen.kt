@@ -17,12 +17,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -72,7 +72,7 @@ enum class HomeMenuItem(
         route = "queue",
         title = "Toplu işlem kuyruğu",
         description = "Sıraya alınan işlemleri izle",
-        icon = Icons.Rounded.QueueMusic,
+        icon = Icons.AutoMirrored.Rounded.QueueMusic,
         iconTint = Color(0xFF7C3AED),
     ),
     DOWNLOADS(

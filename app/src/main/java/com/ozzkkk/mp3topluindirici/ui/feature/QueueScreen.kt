@@ -11,7 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,7 +50,7 @@ fun QueueScreen(
             if (items.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        icon = Icons.Rounded.QueueMusic,
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
                         title = "Kuyruk boş",
                         description = "YouTube liste bağlantısı eklediğinizde taslak işlemler burada görünecek. Gerçek indirme ve dönüştürme sonraki aşamada başlatılır.",
                     )

@@ -45,6 +45,17 @@ jobs:
             grep -E "^(e: |FAILURE:|> Task .* FAILED|What went wrong:|Execution failed|.*\.kt:[0-9]+:[0-9]+)" gradle-build.log \
               | head -n 30 | while IFS= read -r line; do echo "::error::$line"; done
           fi
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
+              root = ET.parse(path).getroot()
+              for case in root.findall('testcase'):
+                  for fail in list(case.findall('failure')) + list(case.findall('error')):
+                      msg = (fail.get('message') or '').replace('\n', ' ')[:300]
+                      body = (fail.text or '').strip().splitlines()[:6]
+                      detail = ' | '.join(body)[:400]
+                      print(f"::error::{case.get('classname')}.{case.get('name')}: {msg} :: {detail}")
+          PY
 
       - name: APK sonucunu raporla
         run: |

@@ -8,7 +8,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import com.ozzkkk.mp3topluindirici.domain.model.AppThemeMode
@@ -50,7 +49,6 @@ fun Mp3Theme(
     val window = (LocalContext.current as? Activity)?.window
     if (window != null) {
         SideEffect {
-            window.statusBarColor = colors.background.toArgb()
             WindowCompat.getInsetsController(window, window.decorView)
                 .isAppearanceLightStatusBars = !darkTheme
         }
