@@ -56,6 +56,7 @@ class PlaylistLinkViewModelTest {
         assertEquals(QueueItemStatus.PLANNED, queueItems.first().status)
 
         vm.onInfoMessageShown()
+        advanceUntilIdle()
         assertNull(vm.uiState.first().infoMessage)
     }
 
