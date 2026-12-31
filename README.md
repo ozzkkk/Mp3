@@ -45,6 +45,40 @@ Anahtar tanımlı değilse uygulama normal açılır; liste okuma ekranı kurulu
 Liste okuma, yalnızca YouTube Data API v3 `playlists`, `playlistItems` ve `videos` uç noktalarını
 (meta veri) çağırır.
 
+### GitHub Actions ile bağlama
+
+CI, anahtarı **GitHub Repository Secret** üzerinden alır ve yalnızca derleme adımına ortam
+değişkeni olarak geçirir:
+
+```yaml
+      - name: Debug APK derle, birim testleri ve lint çalıştır
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+```
+
+Workflow'daki güvenlik adımları:
+
+| Adım | Amaç |
+| --- | --- |
+| `YouTube API anahtarını maskele` | `::add-mask::` ile anahtarın loglarda maskelenmesini garanti eder; yalnızca uzunluğu bildirilir. |
+| `YouTube Data API bağlantısını test et` | Anahtarın gerçekten geçerli olduğunu canlı API çağrısıyla doğrular (HTTP kodu + öğe sayısı; anahtar ve URL asla yazdırılmaz). |
+| `API anahtarı enjeksiyonunu ve sızıntıyı doğrula` | Anahtarın `BuildConfig` alanına ve APK'ya girdiğini doğrular; derleme logunda veya izlenen depo dosyalarında anahtar varsa CI'yı düşürür. Parmak izi olarak yalnızca SHA-256'nın ilk 12 karakteri raporlanır. |
+
+Fork'lardan gelen pull request'lerde secret bulunmadığı için bu adımlar uyarı verip atlanır ve APK
+anahtarsız derlenir.
+
+### Anahtarın kullanım biçimi
+
+- Anahtar **yalnızca** `BuildConfig.YOUTUBE_API_KEY` alanından okunur; kaynak kodda, `gradle.properties`
+  içinde veya depoda hiçbir kopyası yoktur.
+- İsteklerde anahtar URL sorgu parametresi olarak **gönderilmez**; `X-Goog-Api-Key` başlığıyla taşınır.
+  Böylece anahtar adres çubuğunda, ağ kayıtlarında veya hata metinlerinde görünmez.
+- Sunucu gövdesi bir hata döndürürse başlık değerleri `***` ile maskelenir (`HttpYouTubeApiService.redact`).
+- Hiçbir sınıf `Log`/`println` ile anahtar yazmaz; Gradle çıktısı yalnızca anahtarın uzunluğunu bildirir.
+- İstemci tarafında gömülü anahtar tersine mühendislikle çıkarılabilir. Google Cloud Console'da
+  anahtarı **Android uygulamaları** ile sınırlayın (paket adı: `com.ozzkkk.mp3topluindirici` + imza SHA-1)
+  ve yalnızca **YouTube Data API v3** için yetkilendirin.
+
 ## Mimari ve izin sınırı
 
 ```

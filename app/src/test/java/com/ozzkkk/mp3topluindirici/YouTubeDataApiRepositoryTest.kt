@@ -3,10 +3,13 @@ package com.ozzkkk.mp3topluindirici
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.PlaylistFetchError
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.PlaylistResult
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.YouTubeApiException
+import com.ozzkkk.mp3topluindirici.data.remote.youtube.HttpYouTubeApiService
+import com.ozzkkk.mp3topluindirici.data.remote.youtube.YOUTUBE_API_KEY_HEADER
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.YouTubeApiService
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.YouTubeDataApiRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -40,8 +43,14 @@ class YouTubeDataApiRepositoryTest {
     private fun fakeService(handler: (String, Map<String, String>) -> String) =
         object : YouTubeApiService {
             val calls = mutableListOf<Pair<String, Map<String, String>>>()
-            override suspend fun get(endpoint: String, query: Map<String, String>): String {
+            val headerCalls = mutableListOf<Map<String, String>>()
+            override suspend fun get(
+                endpoint: String,
+                query: Map<String, String>,
+                headers: Map<String, String>,
+            ): String {
                 calls += endpoint to query
+                headerCalls += headers
                 return handler(endpoint, query)
             }
         }
@@ -99,7 +108,10 @@ class YouTubeDataApiRepositoryTest {
         assertEquals("https://i.ytimg.com/1.jpg", playlist.tracks[0].thumbnailUrl)
         assertEquals("vid2", playlist.tracks[1].videoId)
         assertEquals(3_723_000L, playlist.tracks[1].durationMillis)
-        assertEquals("test-key", service.calls.first().second["key"])
+        // API anahtarı URL sorgusunda değil, X-Goog-Api-Key başlığında taşınır.
+        assertTrue(service.calls.none { it.second.containsKey("key") })
+        assertTrue(service.calls.all { it.second.values.none { value -> value == "test-key" } })
+        assertEquals("test-key", service.headerCalls.first()[YOUTUBE_API_KEY_HEADER])
         assertEquals(4, service.calls.size)
     }
 
@@ -132,5 +144,16 @@ class YouTubeDataApiRepositoryTest {
             PlaylistFetchError.EMPTY_PLAYLIST,
             (result as PlaylistResult.Error).error,
         )
+    }
+
+    @Test
+    fun `hata govdesinde gecen anahtar maskelenir`() {
+        val redacted = HttpYouTubeApiService().redact(
+            "Hata: GIZLI_ANAHTAR_123 gecersiz",
+            mapOf(YOUTUBE_API_KEY_HEADER to "GIZLI_ANAHTAR_123"),
+        )
+
+        assertFalse(redacted.contains("GIZLI_ANAHTAR_123"))
+        assertTrue(redacted.contains("***"))
     }
 }

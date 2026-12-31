@@ -2,9 +2,10 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 /**
- * YouTube Data API anahtarı kaynak koda yazılmaz.
- * Öncelik sırası: Gradle özelliği (-PYOUTUBE_API_KEY=...) → local.properties → ortam değişkeni.
+ * YouTube Data API anahtarı kaynak koda yazılmaz ve loglara basılmaz.
+ * Öncelik sırası: Gradle özelliği (-PYOUTUBE_API_KEY=...) → local.properties → ortam değişkeni (CI: secrets.YOUTUBE_API_KEY).
  * Anahtar yoksa uygulama açılır; liste okuma ekranı kurulum bilgisini gösterir.
+ * Anahtar yalnızca BuildConfig üzerinden okunur ve isteklerde `X-Goog-Api-Key` başlığıyla taşınır.
  */
 fun resolveYouTubeApiKey(): String {
     val fromGradleProperty = project.findProperty("YOUTUBE_API_KEY") as String?
@@ -22,7 +23,7 @@ fun resolveYouTubeApiKey(): String {
         ?: fromLocalProperties?.takeIf { it.isNotBlank() }
         ?: fromEnvironment?.takeIf { it.isNotBlank() }
         ?: ""
-    return raw.replace("\\", "\\\\").replace("\"", "\\\"")
+    return raw.trim().replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
 plugins {
@@ -42,7 +43,13 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
-        buildConfigField("String", "YOUTUBE_API_KEY", "\"${resolveYouTubeApiKey()}\"")
+        val youTubeApiKey = resolveYouTubeApiKey()
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"$youTubeApiKey\"")
+        // Yalnızca uzunluk bildirilir; anahtarın kendisi hiçbir zaman loglanmaz.
+        logger.lifecycle(
+            "YouTube Data API anahtarı: " +
+                if (youTubeApiKey.isEmpty()) "tanımlı değil (liste okuma devre dışı)" else "tanımlı (${youTubeApiKey.length} karakter)",
+        )
     }
 
     buildTypes {

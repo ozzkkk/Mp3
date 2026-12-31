@@ -44,11 +44,13 @@ class YouTubeDataApiRepository(
             ?: return PlaylistResult.Error(PlaylistFetchError.INVALID_URL)
 
         return try {
-            val commonQuery = mapOf("key" to apiKey)
+            // Anahtar sorgu parametresi olarak değil başlık olarak gönderilir: URL'lerde/loglarda görünmez.
+            val authHeaders = mapOf(YOUTUBE_API_KEY_HEADER to apiKey)
 
             val playlistJson = apiService.get(
                 "playlists",
-                commonQuery + mapOf("part" to "snippet", "id" to playlistId),
+                mapOf("part" to "snippet", "id" to playlistId),
+                authHeaders,
             )
             val playlist = json.fromJson(playlistJson, PlaylistItemsResponse::class.java)
                 .items?.firstOrNull()
@@ -59,19 +61,19 @@ class YouTubeDataApiRepository(
             val playlistItems = mutableListOf<PlaylistItemDto>()
             var pageToken: String? = null
             do {
-                val pageQuery = commonQuery + mapOf(
+                val pageQuery = mapOf(
                     "part" to "snippet,contentDetails",
                     "playlistId" to playlistId,
                     "maxResults" to "50",
                 ) + if (pageToken.isNullOrBlank()) emptyMap() else mapOf("pageToken" to pageToken)
-                val pageJson = apiService.get("playlistItems", pageQuery)
+                val pageJson = apiService.get("playlistItems", pageQuery, authHeaders)
                 val page = json.fromJson(pageJson, PlaylistItemsResponse::class.java)
                 page.items?.let { playlistItems.addAll(it) }
                 pageToken = page.nextPageToken
             } while (!pageToken.isNullOrBlank())
 
             val videoIds = playlistItems.mapNotNull { it.contentDetails?.videoId }.distinct()
-            val durations = fetchDurations(videoIds, commonQuery)
+            val durations = fetchDurations(videoIds, authHeaders)
 
             val tracks = playlistItems.mapNotNull { item ->
                 val videoId = item.contentDetails?.videoId ?: return@mapNotNull null
@@ -105,14 +107,15 @@ class YouTubeDataApiRepository(
 
     private suspend fun fetchDurations(
         videoIds: List<String>,
-        commonQuery: Map<String, String>,
+        authHeaders: Map<String, String>,
     ): Map<String, Long> {
         if (videoIds.isEmpty()) return emptyMap()
         val result = mutableMapOf<String, Long>()
         for (batch in videoIds.chunked(50)) {
             val jsonResponse = apiService.get(
                 "videos",
-                commonQuery + mapOf("part" to "contentDetails", "id" to batch.joinToString(",")),
+                mapOf("part" to "contentDetails", "id" to batch.joinToString(",")),
+                authHeaders,
             )
             val videos = json.fromJson(jsonResponse, VideosResponse::class.java)
             videos.items?.forEach { video ->

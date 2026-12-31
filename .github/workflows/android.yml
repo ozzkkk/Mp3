@@ -8,6 +8,9 @@ concurrency:
   group: android-ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Derle, test et ve lint çalıştır
@@ -33,7 +36,63 @@ jobs:
       - name: Gradle wrapper iznini ayarla
         run: chmod +x gradlew
 
+      # Anahtar hiçbir adımda echo edilmez; yalnızca uzunluğu bildirilir.
+      - name: YouTube API anahtarını maskele
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${YOUTUBE_API_KEY:-}" ]; then
+            echo "::notice title=YouTube API anahtarı::Secret tanımlı değil; derleme anahtarsız yapılacak."
+            exit 0
+          fi
+          echo "::add-mask::$YOUTUBE_API_KEY"
+          echo "::notice title=YouTube API anahtarı::Secret bulundu (uzunluk: ${#YOUTUBE_API_KEY})."
+
+      - name: YouTube Data API bağlantısını test et
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${YOUTUBE_API_KEY:-}" ]; then
+            echo "::notice title=YouTube Data API::Anahtar bulunmadığı için canlı bağlantı testi atlandı."
+            exit 0
+          fi
+          STATUS=$(curl -sS --max-time 30 -o /tmp/youtube-check.json -w '%{http_code}' \
+            -H "X-Goog-Api-Key: ${YOUTUBE_API_KEY}" \
+            -H 'Accept: application/json' \
+            'https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=dQw4w9WgXcQ')
+          echo "HTTP durum kodu: ${STATUS}"
+          export STATUS
+          python3 - <<'PY'
+          import json, os
+
+          status = os.environ.get("STATUS", "")
+          key = os.environ.get("YOUTUBE_API_KEY", "")
+
+          def mask(text: str) -> str:
+              return text.replace(key, "***") if key else text
+
+          try:
+              data = json.load(open("/tmp/youtube-check.json"))
+          except Exception:
+              data = {}
+
+          if status != "200":
+              message = (data.get("error") or {}).get("message", "gövde okunamadı")
+              print(f"::error title=YouTube Data API::Bağlantı başarısız, durum {status}: {mask(str(message))[:200]}")
+              raise SystemExit(1)
+
+          items = data.get("items") or []
+          print(f"::notice title=YouTube Data API::Bağlantı başarılı, dönen öğe sayısı: {len(items)}")
+          if not items:
+              raise SystemExit("::error title=YouTube Data API::Beklenen video dönmedi.")
+          PY
+
+      # Anahtar yalnızca BuildConfig üzerinden gelir: kaynak kodda, gradle.properties veya depoda tutulmaz.
       - name: Debug APK derle, birim testleri ve lint çalıştır
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           set -o pipefail
           ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug 2>&1 | tee gradle-build.log
@@ -56,6 +115,55 @@ jobs:
                       detail = ' | '.join(body)[:400]
                       print(f"::error::{case.get('classname')}.{case.get('name')}: {msg} :: {detail}")
           PY
+
+      - name: API anahtarı enjeksiyonunu ve sızıntıyı doğrula
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          set -euo pipefail
+          BUILD_CONFIG=$(find app/build/generated/source/buildConfig -name 'BuildConfig.java' 2>/dev/null | head -n 1)
+          if [ -z "$BUILD_CONFIG" ]; then
+            echo "::error title=BuildConfig::Üretilen BuildConfig.java bulunamadı."
+            exit 1
+          fi
+          if [ -z "${YOUTUBE_API_KEY:-}" ]; then
+            echo "::warning title=YouTube API anahtarı::Secret tanımlı değil; APK anahtarsız derlendi."
+            exit 0
+          fi
+          if ! grep -Fq -- "$YOUTUBE_API_KEY" "$BUILD_CONFIG"; then
+            echo "::error title=BuildConfig::API anahtarı BuildConfig alanına aktarılmadı."
+            exit 1
+          fi
+          KEY_HASH=$(printf '%s' "$YOUTUBE_API_KEY" | sha256sum | cut -c1-12)
+          echo "::notice title=BuildConfig::Anahtar aktarıldı (uzunluk: ${#YOUTUBE_API_KEY}, parmak izi: ${KEY_HASH})."
+
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error title=APK::APK dosyası bulunamadı."
+            exit 1
+          fi
+          TMP_DIR=$(mktemp -d)
+          unzip -q -o "$APK" 'classes*.dex' -d "$TMP_DIR"
+          if grep -aqF -- "$YOUTUBE_API_KEY" "$TMP_DIR"/classes*.dex; then
+            echo "::notice title=APK::Anahtar APK içinde BuildConfig üzerinden gömülü."
+          else
+            echo "::error title=APK::Anahtar APK içinde bulunamadı."
+            exit 1
+          fi
+
+          LEAK=0
+          if [ -f gradle-build.log ] && grep -aqF -- "$YOUTUBE_API_KEY" gradle-build.log; then
+            echo "::error title=Gizlilik::API anahtarı Gradle derleme çıktısında görünüyor."
+            LEAK=1
+          fi
+          if git grep -qF -- "$YOUTUBE_API_KEY" -- . ; then
+            echo "::error title=Gizlilik::API anahtarı depodaki izlenen dosyalarda bulunuyor."
+            LEAK=1
+          fi
+          if [ "$LEAK" -eq 0 ]; then
+            echo "::notice title=Gizlilik::Anahtar derleme logunda ve depoda bulunamadı."
+          fi
+          exit "$LEAK"
 
       - name: APK sonucunu raporla
         run: |
