@@ -25,7 +25,7 @@ jobs:
           cache: gradle
 
       - name: Android SDK kur
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Gerekli SDK bileşenlerini yükle
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
