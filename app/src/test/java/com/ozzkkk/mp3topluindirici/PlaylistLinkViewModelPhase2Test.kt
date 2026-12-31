@@ -72,16 +72,20 @@ class PlaylistLinkViewModelPhase2Test {
         assertEquals(emptySet<String>(), vm.uiState.first().selectedVideoIds)
 
         vm.onToggleTrack("vid1")
+        advanceUntilIdle()
         assertEquals(setOf("vid1"), vm.uiState.first().selectedVideoIds)
 
         vm.onSelectAll()
+        advanceUntilIdle()
         assertEquals(setOf("vid1", "vid2"), vm.uiState.first().selectedVideoIds)
 
         vm.onClearSelection()
+        advanceUntilIdle()
         assertEquals(emptySet<String>(), vm.uiState.first().selectedVideoIds)
 
         vm.onSelectAll()
         vm.onToggleTrack("vid2")
+        advanceUntilIdle()
         vm.onEnqueueSelected()
         advanceUntilIdle()
 

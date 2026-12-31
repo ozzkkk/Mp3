@@ -46,21 +46,26 @@ class QueueViewModelTest {
                 item("4", QueueItemStatus.FAILED),
             ),
         )
+        advanceUntilIdle()
         val vm = QueueViewModel(repository)
 
         assertEquals(4, vm.visibleItems.first().size)
         assertEquals(1, vm.failedCount.first())
 
         vm.setFilter(QueueStatusFilter.PENDING)
+        advanceUntilIdle()
         assertEquals(listOf("1"), vm.visibleItems.first().map { it.id })
 
         vm.setFilter(QueueStatusFilter.RUNNING)
+        advanceUntilIdle()
         assertEquals(listOf("2"), vm.visibleItems.first().map { it.id })
 
         vm.setFilter(QueueStatusFilter.COMPLETED)
+        advanceUntilIdle()
         assertEquals(listOf("3"), vm.visibleItems.first().map { it.id })
 
         vm.setFilter(QueueStatusFilter.FAILED)
+        advanceUntilIdle()
         assertEquals(listOf("4"), vm.visibleItems.first().map { it.id })
     }
 
