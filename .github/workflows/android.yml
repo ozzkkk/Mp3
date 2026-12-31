@@ -183,6 +183,8 @@ jobs:
           echo "::notice title=Manifest::INTERNET izni APK'da doğrulandı."
 
       - name: APK sonucunu raporla
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
           if [ -z "$APK" ]; then
@@ -196,13 +198,29 @@ jobs:
           echo "Dosya: $APK"
           echo "::notice title=APK Derleme Başarılı::$APK · ${SIZE} bayt · SHA-256: ${HASH}"
           python3 - <<'PY'
-          import glob, xml.etree.ElementTree as ET
-          total = failed = 0
+          import glob, os, xml.etree.ElementTree as ET
+
+          total = failed = skipped = live = 0
           for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
               root = ET.parse(path).getroot()
-              total += int(root.get('tests', 0))
+              tests = int(root.get('tests', 0))
+              skipped_here = int(root.get('skipped', 0))
+              total += tests
               failed += int(root.get('failures', 0)) + int(root.get('errors', 0))
-          print(f"::notice title=Birim Testleri::{total} test çalıştırıldı, {failed} başarısız")
+              skipped += skipped_here
+              if 'YouTubeLiveApiTest' in path:
+                  live += tests - skipped_here
+
+          print(f"::notice title=Birim Testleri::{total} test çalıştırıldı, {failed} başarısız, {skipped} atlandı")
+
+          key_present = bool(os.environ.get('YOUTUBE_API_KEY', '').strip())
+          if live > 0:
+              print("::notice title=Canlı Bağlantı Testi::YouTubeLiveApiTest gerçek YouTube Data API bağlantısıyla geçti.")
+          elif key_present:
+              print("::error title=Canlı Bağlantı Testi::YouTubeLiveApiTest çalışmadı.")
+              raise SystemExit(1)
+          else:
+              print("::warning title=Canlı Bağlantı Testi::Anahtar yok; canlı test atlandı.")
           PY
 
       - name: Test raporlarını yükle
