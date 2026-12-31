@@ -46,8 +46,8 @@ class QueueViewModelTest {
                 item("4", QueueItemStatus.FAILED),
             ),
         )
-        advanceUntilIdle()
         val vm = QueueViewModel(repository)
+        advanceUntilIdle()
 
         assertEquals(4, vm.visibleItems.first().size)
         assertEquals(1, vm.failedCount.first())
