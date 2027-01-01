@@ -10,6 +10,37 @@ sürümler farklı sertifikalarla imzalanıyor ve APK'lar öncekinin üzerine ku
 (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). Çözüm: tek, kalıcı bir yükleme anahtarı ve zorunlu parmak izi
 doğrulaması.
 
+
+## 0) Önce: telefondaki kurulumun anahtarı sizde olabilir
+
+Telefondaki uygulama **kendi bilgisayarınızda** derlenmiş bir APK'dan geldiyse, imza anahtarı
+`~/.android/debug.keystore` dosyasıdır ve sizde duruyor demektir. Bu durumda CI'ya bu anahtarı
+vererek **kaldırmadan güncelleme** sağlanabilir. Kontrol:
+
+```bash
+# 1) Telefondaki kurulumun sertifikası
+tools/cihaz-imza.sh                # kurulu sürümü ve kurulu APK'nın sertifika SHA-256'sını yazar
+
+# 2) Yerel debug anahtarınızın sertifikası
+keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android \
+  | grep SHA256
+```
+
+İki değer **aynıysa** aşağıdaki secret'lar bu anahtarla kurulur (dosya depoya eklenmez):
+
+```bash
+base64 -w0 ~/.android/debug.keystore > yerel-debug.b64
+gh secret set ANDROID_KEYSTORE_BASE64 < yerel-debug.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD --body android
+gh secret set ANDROID_KEY_ALIAS --body androiddebugkey
+gh secret set ANDROID_KEY_PASSWORD --body android
+gh secret set ANDROID_CERT_SHA256 --body <1. adımdaki parmak izi>
+rm yerel-debug.b64
+```
+
+Değerler **farklıysa** telefondaki kurulumun özel anahtarı bu makinede yoktur; o kurulumun üzerine
+kurulabilecek bir APK üretilemez. Bu durum gizlenmez ve "güncelleme uyumlu" denmez.
+
 ## 1) Anahtarı yalnızca kendi bilgisayarınızda oluşturun
 
 Anahtarı **sohbete, depoya veya bir yapıştırma sitesine** koymayın. Aşağıdaki komut dosyayı yerelde
