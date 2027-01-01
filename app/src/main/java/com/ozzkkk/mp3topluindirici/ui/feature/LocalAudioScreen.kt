@@ -230,12 +230,3 @@ private fun LocalConversionRow(
         }
     }
 }
-
-private fun statusLabel(status: QueueItemStatus): String = when (status) {
-    QueueItemStatus.PLANNED -> "Sırada"
-    QueueItemStatus.WAITING -> "Zamanlandı"
-    QueueItemStatus.RUNNING -> "Dönüştürülüyor"
-    QueueItemStatus.COMPLETED -> "Tamamlandı"
-    QueueItemStatus.FAILED -> "Başarısız"
-    QueueItemStatus.PAUSED -> "Duraklatıldı"
-}

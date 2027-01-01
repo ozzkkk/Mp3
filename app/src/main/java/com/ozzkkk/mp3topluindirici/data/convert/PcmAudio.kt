@@ -40,7 +40,7 @@ object PcmAudio {
                 for (frame in 0 until frameCount) {
                     val base = frame * sourceChannels
                     val left = pcm.getOrElse(base) { 0 }.toInt()
-                    val right = pcm.getOrElse(base + 1) { left }.toInt()
+                    val right = pcm.getOrElse(base + 1) { left.toShort() }.toInt()
                     val center = if (sourceChannels >= 3) pcm.getOrElse(base + 2) { 0 }.toInt() else 0
                     // Ön kanallar baskın; merkez kanal %50 katkı ile eklenir.
                     out[frame * 2] = clamp(left + center / 2)
