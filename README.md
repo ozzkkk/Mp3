@@ -2,8 +2,10 @@
 
 Kotlin ve Jetpack Compose ile geliştirilen, Android 8.0 (API 26) ve üzerini destekleyen Android uygulaması.
 
-> **2. Aşama:** YouTube Data API ile oynatma listesi okuma, parça seçimi, Room kuyruğu ve WorkManager altyapısı hazır.
-> **Gerçek YouTube ses indirmesi bu aşamada yoktur.** YouTube kısıtlamaları veya DRM aşılmaz; indirme altyapısı yalnızca indirme izni doğrulanmış kaynakları destekleyecektir.
+> **4. Aşama:** YouTube Data API ile liste okuma, Room kuyruğu, WorkManager motoru ve **izinli doğrudan
+> ses bağlantıları için gerçek indirme** (MP3/M4A/WAV/OGG → MediaStore, `Music/Mp3 Toplu İndirici`) hazır.
+> **YouTube ses indirmesi yoktur.** YouTube kısıtlamaları veya DRM aşılmaz; indirme yalnızca indirme izni
+> doğrulanmış doğrudan bağlantılarla ve cihazdaki yerel dosyalarla sınırlıdır.
 
 ## Teknolojiler
 
@@ -236,7 +238,7 @@ eksik/bozuk dosya hataları, aynı işlemin iki kez çalıştırılmaması, çok
 > Not: Depoda emülatör/gerçek cihaz yok; `adb logcat` çökme kaydı CI'da toplanamaz. Cihaz kontrolü
 > için: `adb logcat -b crash -s AndroidRuntime` ve `adb shell dumpsys jobscheduler | grep -i mp3`.
 
-## 3. Aşama (devam): Gerçek ses indirme motoru
+## 4. Aşama: Gerçek ses indirme motoru
 
 ### Desteklenen kaynaklar
 
@@ -261,6 +263,9 @@ eksik/bozuk dosya hataları, aynı işlemin iki kez çalıştırılmaması, çok
 5. **Kuyruk bağlantısı** — durum/ilerleme Room'a yazılır; geçici hatalarda işlem `WAITING` +
    `retryCount` artırılarak WorkManager'ın geri çekilmesiyle (lineer 10 sn) otomatik yeniden denenir,
    `DEFAULT_MAX_ATTEMPTS` aşılırsa `FAILED` olur. Aynı anda **tek indirme** çalışır (`Mutex`).
+6. **Yeniden denemede devam** — geçici dosya işlem kimliğiyle adlandırılır ve geçici ağ hatasında
+   **silinmez**; yeniden denemede `Range` başlığıyla kaldığı yerden sürer. Kalıcı hatada/başarıda
+   geçici dosya silinir, 24 saatten eski artıklar açılışta temizlenir.
 
 ### Arayüz
 
@@ -273,7 +278,7 @@ Başlat / Duraklat / Devam et kontrolleri ve gerçek yüzde göstergesi aynen ku
 | Test | Kapsam |
 | --- | --- |
 | `HttpAudioDownloaderTest` | Yerel HTTP sunucusuyla gerçek indirme, ilerleme adımları, 5xx (yeniden denenebilir) / 4xx (kalıcı) ve `Range` ile devam |
-| `DirectAudioDownloadTaskExecutorTest` | İndirme → içerik doğrulama → kayıt akışı, YouTube/yanlış uzantı reddi, geçici hata işaretleme, geçici dosya temizliği |
+| `DirectAudioDownloadTaskExecutorTest` | İndirme → içerik doğrulama → kayıt akışı, YouTube/yanlış uzantı reddi, geçici hata işaretleme, yeniden deneme için kısmi dosyanın korunması, geçici dosya temizliği |
 | `AudioFileFormatTest` | MP3/M4A/WAV/OGG biçim tanıma (uzantı, `Content-Type`, ilk baytlar) ve URL doğrulama |
 | `QueueRetryTest` | Yeniden deneme, deneme sınırı, sıralı yürütme (aynı anda tek iş) |
 
@@ -282,6 +287,6 @@ Başlat / Duraklat / Devam et kontrolleri ve gerçek yüzde göstergesi aynen ku
 - [x] 1. Aşama: Proje altyapısı, Türkçe arayüz, menüler, mimari, CI
 - [x] 2. Aşama: YouTube Data API liste okuma, parça seçimi, Room kuyruğu, WorkManager altyapısı
 - [x] 3. Aşama: Kuyruk işlem motoru (planlama, ilerleme, duraklat/devam, hata mesajları)
-- [x] 3. Aşama (devam): İzinli kaynaklar için gerçek ses indirme, MediaStore kaydı, otomatik yeniden deneme
-- [ ] 4. Aşama: Dönüştürme/etiketleme ve gelişmiş kuyruk yönetimi
-- [ ] 5. Aşama: Yerel ses dosyaları ve temel ses düzenleme
+- [x] 4. Aşama: İzinli kaynaklar için gerçek ses indirme, MediaStore kaydı, otomatik yeniden deneme
+- [ ] 5. Aşama: Dönüştürme/etiketleme ve gelişmiş kuyruk yönetimi
+- [ ] 6. Aşama: Yerel ses dosyaları ve temel ses düzenleme
