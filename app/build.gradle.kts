@@ -37,12 +37,26 @@ android {
     namespace = "com.ozzkkk.mp3topluindirici"
     compileSdk = 35
 
+    // LAME (libmp3lame_jni) yalnızca bu NDK ile derlenir; CI aynı sürümü kurar.
+    ndkVersion = "26.1.10909125"
+
     defaultConfig {
         applicationId = "com.ozzkkk.mp3topluindirici"
         minSdk = 26 // Android 8.0 (Oreo)
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
+        // MP3 kodlayıcı .so dosyaları yalnızca gerçekten kullanılan mimariler için derlenir.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                // Yalnızca C kullanılır; C++ çalışma zamanı APK'ya eklenmez.
+                arguments += listOf("-DANDROID_STL=none")
+            }
+        }
+
         val youTubeApiKey = resolveYouTubeApiKey()
         buildConfigField("String", "YOUTUBE_API_KEY", "\"$youTubeApiKey\"")
         // Yalnızca uzunluk bildirilir; anahtarın kendisi hiçbir zaman loglanmaz.
@@ -70,6 +84,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     packaging {

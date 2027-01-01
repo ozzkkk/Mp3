@@ -1,8 +1,15 @@
 package com.ozzkkk.mp3topluindirici.work
 
+import com.ozzkkk.mp3topluindirici.data.convert.AudioConversionException
+import com.ozzkkk.mp3topluindirici.data.convert.AudioConversionPipeline
+import com.ozzkkk.mp3topluindirici.data.download.AudioFileSaver
+import com.ozzkkk.mp3topluindirici.domain.model.AudioFileFormat
+import com.ozzkkk.mp3topluindirici.domain.model.AudioSettings
 import com.ozzkkk.mp3topluindirici.domain.model.QueueItem
+import com.ozzkkk.mp3topluindirici.domain.model.QueueItemKind
 import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourceKind
 import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
+import com.ozzkkk.mp3topluindirici.domain.usecase.mp3ConversionTarget
 import kotlinx.coroutines.yield
 import java.io.File
 import java.io.IOException
@@ -15,6 +22,9 @@ enum class QueueErrorReason {
     SOURCE_NOT_FOUND,
     NOT_AN_AUDIO_FILE,
     READ_ERROR,
+
+    /** MP3 kodlama/dönüştürme başarısız (bozuk kaynak, kodek yok, yazma hatası…). */
+    CONVERSION_FAILED,
 }
 
 /** Kullanıcıya Türkçe açıklama taşıyan işlem hatası. */
@@ -53,14 +63,25 @@ class JavaLocalAudioFileAccess : LocalAudioFileAccess {
 }
 
 /**
- * Gerçek yürütücü: yalnızca **indirme izni doğrulanmış yerel ses dosyalarını** okur ve doğrular.
+ * Gerçek yürütücü: yalnızca **indirme izni doğrulanmış yerel ses dosyalarını** işler.
  *
+ * - `LOCAL_CONVERSION` işleri ve dönüştürme hattı verilmişse dosya **gerçekten MP3'e dönüştürülür**
+ *   ([AudioConversionPipeline]) ve MediaStore üzerinden Müzik klasörüne kaydedilir.
+ * - Dönüştürme yapılandırılmamışsa dosya yalnızca okunup doğrulanır (5. aşama davranışı).
  * - Ağdan ses indirmez, YouTube kaynaklarını işlemez (izin politikası reddeder).
- * - İlerleme yüzdesi gerçekten okunan bayt sayısına göre bildirilir; sahte/placeholder ilerleme yoktur.
+ * - İlerleme gerçek veriden bildirilir: okunan bayt veya çözülen ses süresi. Sahte ilerleme yoktur.
  */
 class LocalAudioQueueTaskExecutor(
     private val permissionPolicy: AudioSourcePermissionPolicy,
     private val fileAccess: LocalAudioFileAccess = JavaLocalAudioFileAccess(),
+    /** MP3 dönüştürme hattı; `null` ise yerel dosya yalnızca doğrulanır. */
+    private val converter: AudioConversionPipeline? = null,
+    /** Dönüştürülen dosyayı kitaplığa yazan bileşen. */
+    private val saver: AudioFileSaver? = null,
+    /** Kullanıcı ayarları (çıkış biçimi/kalite). */
+    private val settingsProvider: (suspend () -> AudioSettings)? = null,
+    /** Dönüştürme çıktısı için geçici dosya sağlayıcısı. */
+    private val tempFiles: LocalConversionTempFileProvider? = null,
 ) : QueueTaskExecutor {
 
     override suspend fun execute(item: QueueItem, onProgress: suspend (Int) -> Unit) {
@@ -93,6 +114,79 @@ class LocalAudioQueueTaskExecutor(
             )
         }
 
+        val conversion = prepareConversion(item, file)
+        if (conversion != null) {
+            convertAndSave(item, file, conversion, onProgress)
+            return
+        }
+
+        streamVerifyMp3(file, totalBytes, onProgress)
+        onProgress(100)
+    }
+
+    /** Dönüştürme yapılabilecek mi? Yapılamıyorsa `null` döner (yalnızca doğrulama yapılır). */
+    private suspend fun prepareConversion(item: QueueItem, file: File): ConversionPlan? {
+        val pipeline = converter ?: return null
+        val fileSaver = saver ?: return null
+        val provider = settingsProvider ?: return null
+        val temp = tempFiles ?: return null
+        if (item.kind != QueueItemKind.LOCAL_CONVERSION) return null
+
+        val settings = provider()
+        val target = settings.mp3ConversionTarget() ?: return null
+        val inputFormat = detectFormat(file) ?: throw QueueTaskException(
+            reason = QueueErrorReason.NOT_AN_AUDIO_FILE,
+            userMessage = "Dosya ses dosyası olarak tanınmadı (MP3, M4A, WAV veya OGG bekleniyordu).",
+        )
+        if (inputFormat == AudioFileFormat.MP3) {
+            // Kaynak zaten MP3: yeniden kodlama kalite kaybı yaratır, dönüştürme yapılmaz.
+            return null
+        }
+        return ConversionPlan(
+            settings = settings,
+            target = target,
+            inputFormat = inputFormat,
+            pipeline = pipeline,
+            saver = fileSaver,
+            tempFiles = temp,
+        )
+    }
+
+    private suspend fun convertAndSave(
+        item: QueueItem,
+        file: File,
+        plan: ConversionPlan,
+        onProgress: suspend (Int) -> Unit,
+    ) {
+        val tempFile = plan.tempFiles.createTempFile("${item.id}.converted.mp3")
+        try {
+            val result = try {
+                plan.pipeline.convert(file, tempFile, plan.settings) { progress -> onProgress(progress) }
+            } catch (error: AudioConversionException) {
+                throw QueueTaskException(
+                    reason = QueueErrorReason.CONVERSION_FAILED,
+                    userMessage = error.message ?: "MP3 dönüştürme başarısız oldu.",
+                    retryable = false,
+                    cause = error,
+                )
+            }
+            plan.saver.save(
+                sourceFile = result.file,
+                displayName = "${file.nameWithoutExtension}.${AudioFileFormat.MP3.extension}",
+                mimeType = AudioFileFormat.MP3.mimeType,
+            )
+            onProgress(100)
+        } finally {
+            runCatching { tempFile.delete() }
+        }
+    }
+
+    /** 5. aşama davranışı: dosyayı okuyup gerçekten MP3 olduğunu doğrular. */
+    private suspend fun streamVerifyMp3(
+        file: File,
+        totalBytes: Long,
+        onProgress: suspend (Int) -> Unit,
+    ) {
         try {
             file.inputStream().use { stream ->
                 val buffer = ByteArray(DEFAULT_CHUNK_SIZE)
@@ -130,8 +224,14 @@ class LocalAudioQueueTaskExecutor(
                 cause = error,
             )
         }
+    }
 
-        onProgress(100)
+    /** Dosyanın gerçek biçimini ilk baytlardan okur. */
+    private fun detectFormat(file: File): AudioFileFormat? {
+        val header = ByteArray(HEADER_SIZE)
+        val read = runCatching { file.inputStream().use { it.read(header) } }.getOrDefault(0)
+        if (read < 4) return null
+        return AudioFileFormat.fromMagicBytes(header, read) ?: AudioFileFormat.fromUrl(file.name)
     }
 
     /** ID3 etiketi veya MPEG çerçeve eşleşmesi arar; farklı bir dosya ise işlemi durdurur. */
@@ -151,9 +251,25 @@ class LocalAudioQueueTaskExecutor(
         }
     }
 
+    /** Dönüştürme için gereken bağımlılıklar (yalnızca doğrulama yapılacaksa `null`). */
+    private data class ConversionPlan(
+        val settings: AudioSettings,
+        val target: com.ozzkkk.mp3topluindirici.domain.usecase.Mp3ConversionTarget,
+        val inputFormat: AudioFileFormat,
+        val pipeline: AudioConversionPipeline,
+        val saver: AudioFileSaver,
+        val tempFiles: LocalConversionTempFileProvider,
+    )
+
     private companion object {
         const val DEFAULT_CHUNK_SIZE = 64 * 1024
+        const val HEADER_SIZE = 16
     }
+}
+
+/** Yerel dönüştürme çıktısı için geçici dosya üretimi. */
+interface LocalConversionTempFileProvider {
+    fun createTempFile(suggestedName: String): File
 }
 
 /**

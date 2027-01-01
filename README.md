@@ -347,6 +347,85 @@ CI'da emülatör bulunmadığı için şu adımlar cihazda yapılmalıdır:
 7. Kuyruk kalıcılığı: `adb shell am force-stop com.ozzkkk.mp3topluindirici` → uygulamayı yeniden açın,
    kuyruk durumu Room'dan geri gelir (yarıda kalan işlem "Duraklatıldı" olarak görünür).
 
+## 6. Aşama: MP3 dönüştürme altyapısı (MediaCodec + LAME/JNI)
+
+4. aşamadaki indirme motoru ve 5. aşamadaki doğrudan bağlantı akışı **yeniden yazılmadı**; bu aşama
+indirme sonrasına ve yerel dosyalara **gerçek MP3 kodlama** ekler. YouTube ses akışı indirme veya
+kısıt/DRM aşma kodu **yoktur**; YouTube liste okuma değişmeden korunur.
+
+### Neden libmp3lame (LAME 3.100)?
+
+Android platformunda MP3 **kodlayıcı** yoktur. `ffmpeg-kit` arşivlendi ve Maven yayınları kaldırıldı;
+`youtubedl-android` + `yt-dlp` yolu GPL-3.0 zorunluluğu ve ~25 MB/ABI boyut getirir. Bu nedenle
+**LGPL-2.0+** lisanslı, yalnızca kodlayıcı içeren **LAME 3.100** kaynaktan derlenir
+(`app/src/main/cpp/lame`, ABIs: arm64-v8a / armeabi-v7a / x86_64, semboller gizli, 16 KB sayfa uyumlu).
+
+| Katman | Dosya | Görev |
+| --- | --- | --- |
+| Native | `app/src/main/cpp/lame/**`, `config/config.h` | LAME 3.100 kaynağı (değiştirilmemiş, LGPL) |
+| Native | `app/src/main/cpp/lame_jni.c` | İnce JNI sarmalayıcı: `nativeCreate/Encode/Flush/Close` |
+| Native | `app/src/main/cpp/CMakeLists.txt` | Yalnızca kodlayıcı kaynakları, sabit bellek, 16 KB hizalama |
+| Kodlayıcı | `data/convert/LameMp3Encoder.kt` | `Mp3Encoder` arayüzünün gerçek uygulaması (JVM'de `isAvailable=false`) |
+| Çözücü | `data/convert/MediaCodecPcmDecoder.kt` | `MediaExtractor`+`MediaCodec` → 16-bit PCM (WAV için kodeksiz yol) |
+| PCM | `data/convert/PcmAudio.kt` | Kanal indirgeme (mono/5.1 → stereo) ve akış tabanlı yeniden örnekleme (>48 kHz) |
+| Hat | `data/convert/AudioConversionPipeline.kt` | Çöz → (normalize) → kodla → ID3 yaz; ilerleme/iptal/hata |
+| Etiket | `data/convert/Id3TagWriter.kt` | ID3v2.3 (TIT2/TPE1/TALB/TYER, UTF-16 — Türkçe karakterler korunur) |
+| Etiket | `data/convert/AudioMetadata.kt` | Kaynak etiketleri `MediaMetadataRetriever` ile okunur ve taşınır |
+| Ayar | `domain/usecase/Mp3ConversionPolicy.kt` | `AudioSettings` → bit hızı/örnekleme eşlemesi |
+| Ayar | `data/local/AudioSettingsStore.kt` | Ayarlar cihazda saklanır (arka plan işi doğru ayarla çalışır) |
+| Yerel | `data/convert/LocalConversionImporter.kt` | SAF ile seçilen dosyayı akışla önbelleğe alır |
+| Yerel | `ui/feature/LocalAudioViewModel.kt` + `LocalAudioScreen.kt` | Dosya seç → kuyruk → gerçek ilerleme |
+| Kuyruk | `work/DirectAudioDownloadTaskExecutor.kt` | İndirme → dönüştürme → MediaStore (ilerleme %0-70 / %70-100) |
+| Kuyruk | `work/QueueTaskExecutor.kt` | `LOCAL_CONVERSION` işleri gerçekten dönüştürülür; `CONVERSION_FAILED` nedeni |
+
+### Akış ve sınırlar
+
+1. **Kaynak türü** — yalnızca kullanıcının seçtiği yerel dosya (`LOCAL_CONVERSION`) veya izinli
+   doğrudan ses bağlantısı (`DIRECT_AUDIO`). YouTube bağlantıları izin politikası tarafından reddedilir.
+2. **Zaten MP3 ise yeniden kodlanmaz** — kalite kaybını önlemek için bayt kopyalama yapılır, ID3
+   etiketleri olduğu gibi korunur.
+3. **Akış tabanlı, sabit bellek** — PCM parçaları çözücü tamponu boyutundadır (≤ ~16 KB); MP3 çıktısı
+   yeniden kullanılan tampona yazılır. 8.192.000 örneklik testte çıktı tamponu büyümez.
+4. **Gerçek ilerleme** — dönüştürmede çözülen **ses süresi** oranı, indirmede **bayt** oranı kullanılır;
+   kaynak süresi bilinmiyorsa ara yüzde uydurulmaz (iş bitince %100).
+5. **İptal/hata** — `ensureActive()` her parçada kontrol edilir; iptalde veya hatada yarım kalan hedef
+   dosya **silinir**. Hata mesajları Türkçe ve nedeni açıklar.
+6. **Normalizasyon** — `AudioSettings.normalizeVolume` açıkken tepe (peak) tabanlı kazanç ölçülür
+   (−1 dBFS hedefi, en fazla +6 dB); kapalıyken ses verisine dokunulmaz.
+
+### Test kapsamı (JVM)
+
+| Test | Kapsam |
+| --- | --- |
+| `AudioConversionPipelineTest` | M4A→MP3 dönüşümü, ayar→bit hızı eşlemesi, ID3 başlığı, MP3 passthrough, MP3 dışı çıkış reddi, kodlayıcı yokken sahte çıktı üretilmemesi, bozuk/desteklenmeyen dosya, kodlama hatası, iptal (yarım dosya silinir), ilerlemenin tek yönlü artması, normalizasyon kazancı, **500 parça / 8,19 M örnekte sabit bellek**, 96 kHz kaynak, 5.1 → stereo |
+| `PcmAudioTest` | Mono→stereo, 5.1 indirgeme, kırpma, yeniden örnekleme oranı ve parçalı akışta uzunluk korunumu |
+| `Id3TagWriterTest` | TIT2/TPE1/TALB/TYER çerçeveleri, Türkçe karakterler, boş alanların atlanması, syncsafe boyut, UTF-16 kodlama |
+| `Mp3ConversionPolicyTest` | 128/192/320 kbps eşlemesi, MP3 dışı biçimde dönüştürme yok, JVM'de native kodlayıcı yokluğu |
+| `DirectAudioConversionTest` | M4A bağlantısı → `.mp3` adı + `audio/mpeg` + ID3, MP3 bağlantısı yeniden kodlanmaz, kodlayıcı yoksa `CONVERSION_FAILED`, MP3 dışı ayarda özgün biçim korunur |
+| `LocalAudioConversionTest` | Yerel M4A → MP3 + MediaStore, yerel MP3 kopyalanmaz, kodlayıcı yoksa açıklayıcı hata, ses olmayan dosya reddi, dönüştürme yapılandırılmamışsa 5. aşama davranışı |
+
+### Cihazda elle doğrulama
+
+1. **Yerel dosya**: ana menü → **Yerel ses dosyaları** → **Dosya seç** → bir M4A/WAV/OGG seçin.
+   İşlem kuyruğa eklenir ve otomatik başlar; yüzde gerçek çözülen süreden artar.
+2. **Çıktı doğrulama**: `adb shell content query --uri content://media/external/audio/media \
+   --projection _display_name,mime_type,relative_path --where "relative_path LIKE '%Mp3 Toplu Indirici%'"`.
+3. **Oynatma**: **İndirilenler** → **Oynat** ile MP3'ün açıldığını doğrulayın.
+4. **Etiket**: `adb shell dumpsys media.audio_flinger` yerine dosyayı bir etiket okuyucuyla açın;
+   başlık/sanatçı/albüm alanları kaynaktan taşınmış olmalı.
+5. **İndirme + dönüştürme**: **Doğrudan ses bağlantısı** ekranında `.m4a` bir bağlantı indirin;
+   kayıt `.mp3` uzantılı ve `audio/mpeg` türünde olmalı.
+6. **İptal**: kuyruk ekranından işlemi duraklatın/silin; önbellekte yarım dosya kalmamalı
+   (`adb shell run-as com.ozzkkk.mp3topluindirici ls cache/conversions`).
+7. **Büyük dosya**: 1 saatlik bir M4A dönüştürün; `adb shell dumpsys meminfo com.ozzkkk.mp3topluindirici`
+   ile bellek kullanımının dosya boyutuyla artmadığını doğrulayın.
+
+### Lisans
+
+LAME **LGPL-2.0+** altındadır. Kaynak bu depoda (`app/src/main/cpp/lame`, `COPYING`) ve lisans metni
+APK içinde (`assets/licenses/lame-LGPL-2.0.txt`) bulunur; kütüphane ayrı bir `.so` olarak dinamik
+yüklenir, böylece LGPL'nin yeniden bağlama koşulu sağlanır. Uygulamanın kendi kodu GPL değildir.
+
 ## Yol haritası
 
 - [x] 1. Aşama: Proje altyapısı, Türkçe arayüz, menüler, mimari, CI
@@ -354,5 +433,5 @@ CI'da emülatör bulunmadığı için şu adımlar cihazda yapılmalıdır:
 - [x] 3. Aşama: Kuyruk işlem motoru (planlama, ilerleme, duraklat/devam, hata mesajları)
 - [x] 4. Aşama: İzinli kaynaklar için gerçek ses indirme, MediaStore kaydı, otomatik yeniden deneme
 - [x] 5. Aşama: Doğrudan ses bağlantısı ekleme (menü, doğrulama, gerçek boyut, kuyruk, indirilenler listesi)
-- [ ] 6. Aşama: Dönüştürme/etiketleme ve gelişmiş kuyruk yönetimi
-- [ ] 7. Aşama: Yerel ses dosyaları ve temel ses düzenleme
+- [x] 6. Aşama: MP3 dönüştürme altyapısı (MediaCodec → LAME/JNI, ID3 etiketleme, ayarların bağlanması)
+- [ ] 7. Aşama: Gelişmiş ses düzenleme (kesme/birleştirme) ve gelişmiş kuyruk yönetimi

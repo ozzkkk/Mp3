@@ -33,6 +33,15 @@ jobs:
       - name: Gerekli SDK bileşenlerini yükle
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      # MP3 kodlayıcı (LAME 3.100) native kaynaktan derlenir: NDK + CMake gerekir.
+      - name: NDK ve CMake kur (LAME/JNI derlemesi)
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
+          echo "NDK sürümleri:"
+          ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk"
+          echo "::notice title=Native araç zinciri::NDK 26.1.10909125 ve CMake 3.22.1 kuruldu."
+
       - name: Gradle wrapper iznini ayarla
         run: chmod +x gradlew
 
@@ -183,6 +192,32 @@ jobs:
             exit 1
           fi
           echo "::notice title=Manifest::INTERNET izni APK'da doğrulandı."
+
+      - name: MP3 kodlayıcı kütüphanesini doğrula
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error title=Native::APK dosyası bulunamadı."
+            exit 1
+          fi
+          NATIVE=$(unzip -l "$APK" | grep -c 'lib/.*/libmp3lame_jni\.so' || true)
+          echo "APK içindeki libmp3lame_jni.so sayısı: ${NATIVE}"
+          unzip -l "$APK" | grep 'lib/.*/libmp3lame_jni\.so' || true
+          if [ "$NATIVE" -lt 2 ]; then
+            echo "::error title=Native::MP3 kodlayıcı kütüphanesi APK'da eksik (en az arm64-v8a ve armeabi-v7a beklenir)."
+            exit 1
+          fi
+          if unzip -l "$APK" | grep -q 'lib/.*/libc++_shared\.so'; then
+            echo "::warning title=Native::C++ çalışma zamanı APK'ya eklenmiş; LAME saf C olduğu için beklenmiyordu."
+          fi
+          echo "::notice title=Native::libmp3lame_jni.so ${NATIVE} ABI için APK'da doğrulandı."
+          # LGPL uyumu: lisans metni uygulama varlıkları içinde bulunmalı.
+          if ! unzip -l "$APK" | grep -q 'assets/licenses/lame-LGPL-2.0.txt'; then
+            echo "::error title=Lisans::LAME LGPL lisans metni APK varlıklarında bulunamadı."
+            exit 1
+          fi
+          echo "::notice title=Lisans::LAME LGPL-2.0 metni APK içinde doğrulandı."
 
       - name: APK sonucunu raporla
         env:

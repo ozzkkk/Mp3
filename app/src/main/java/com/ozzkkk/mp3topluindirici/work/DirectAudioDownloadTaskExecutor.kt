@@ -1,16 +1,21 @@
 package com.ozzkkk.mp3topluindirici.work
 
 import android.content.Context
+import com.ozzkkk.mp3topluindirici.data.convert.AudioConversionException
+import com.ozzkkk.mp3topluindirici.data.convert.AudioConversionPipeline
+import com.ozzkkk.mp3topluindirici.data.convert.AudioConversionResult
 import com.ozzkkk.mp3topluindirici.data.download.AudioDownloadException
 import com.ozzkkk.mp3topluindirici.data.download.AudioDownloader
 import com.ozzkkk.mp3topluindirici.data.download.AudioFileSaver
 import com.ozzkkk.mp3topluindirici.data.download.AudioSaveException
 import com.ozzkkk.mp3topluindirici.domain.model.AudioFileFormat
+import com.ozzkkk.mp3topluindirici.domain.model.AudioSettings
 import com.ozzkkk.mp3topluindirici.domain.model.QueueItem
 import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourceKind
 import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
 import com.ozzkkk.mp3topluindirici.domain.usecase.DirectAudioUrlValidation
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidateDirectAudioUrlUseCase
+import com.ozzkkk.mp3topluindirici.domain.usecase.mp3ConversionTarget
 import java.io.File
 
 /** İndirme için geçici dosya üretimi (test edilebilirlik için soyutlanmıştır). */
@@ -57,7 +62,10 @@ class CacheDownloadTempFileProvider(
  *
  * Akış: izin kontrolü → URL doğrulama → HTTP(S) akış indirmesi (düşük bellek, resume destekli)
  * → indirilen içeriğin gerçekten ses dosyası olduğunun bayt düzeyinde doğrulanması
- * → MediaStore ile Müzik klasörüne kayıt. İlerleme yalnızca gerçek bayt oranından bildirilir.
+ * → (ayarlar MP3 istiyorsa ve kaynak MP3 değilse) LAME ile MP3'e dönüştürme
+ * → MediaStore ile Müzik klasörüne kayıt.
+ *
+ * İlerleme yalnızca gerçek veriden bildirilir: indirmede bayt oranı, dönüştürmede çözülen süre.
  */
 class DirectAudioDownloadTaskExecutor(
     private val permissionPolicy: AudioSourcePermissionPolicy,
@@ -65,6 +73,10 @@ class DirectAudioDownloadTaskExecutor(
     private val saver: AudioFileSaver,
     private val tempFiles: DownloadTempFileProvider,
     private val validateUrl: ValidateDirectAudioUrlUseCase = ValidateDirectAudioUrlUseCase(),
+    /** MP3 dönüştürme hattı; `null` ise dönüştürme yapılmaz (özgün biçim kaydedilir). */
+    private val converter: AudioConversionPipeline? = null,
+    /** Kullanıcı ayarları; dönüştürme kararı bu değerlere göre verilir. */
+    private val settingsProvider: (suspend () -> AudioSettings)? = null,
 ) : QueueTaskExecutor {
 
     override suspend fun execute(item: QueueItem, onProgress: suspend (Int) -> Unit) {
@@ -107,19 +119,56 @@ class DirectAudioDownloadTaskExecutor(
         // kısmi içerik korunur ve indirme `Range` ile devam eder.
         val tempFile = tempFiles.createTempFile("${item.id}.${link.format.extension}")
         var keepForResume = false
+        var convertedFile: File? = null
+
+        // Ayarlar MP3 istiyor ve bağlantı uzantısı MP3 değilse indirme ilerlemesi %70'e ölçeklenir;
+        // kalan %30 gerçek dönüştürme ilerlemesine ayrılır.
+        val settings = settingsProvider?.invoke()
+        val mp3Target = settings?.mp3ConversionTarget()
+        val expectsConversion = converter != null && mp3Target != null && link.format != AudioFileFormat.MP3
+        val downloadProgressMax = if (expectsConversion) CONVERSION_PROGRESS_START else 100
 
         try {
             downloader.download(link.url, tempFile) { progress ->
-                onProgress(progress.percent)
+                onProgress(progress.percent * downloadProgressMax / 100)
             }.let { /* indirme tamamlandı */ }
 
             // İçerik gerçekten ses dosyası mı? Biçim baytlardan doğrulanır, kayıt buna göre yapılır.
             val actualFormat = verifyAudioContent(tempFile, link.url)
 
+            var fileToSave = tempFile
+            var fileNameToSave = displayName
+            var mimeTypeToSave = actualFormat.mimeType
+
+            if (converter != null && settings != null && mp3Target != null &&
+                actualFormat != AudioFileFormat.MP3
+            ) {
+                val target = tempFiles.createTempFile("${item.id}.converted.mp3")
+                convertedFile = target
+                val result: AudioConversionResult = try {
+                    converter.convert(tempFile, target, settings) { conversionProgress ->
+                        onProgress(
+                            CONVERSION_PROGRESS_START +
+                                conversionProgress * (100 - CONVERSION_PROGRESS_START) / 100,
+                        )
+                    }
+                } catch (error: AudioConversionException) {
+                    throw QueueTaskException(
+                        reason = QueueErrorReason.CONVERSION_FAILED,
+                        userMessage = error.message ?: "MP3 dönüştürme başarısız oldu.",
+                        retryable = false,
+                        cause = error,
+                    )
+                }
+                fileToSave = result.file
+                fileNameToSave = mp3FileName(displayName, link.format)
+                mimeTypeToSave = AudioFileFormat.MP3.mimeType
+            }
+
             saver.save(
-                sourceFile = tempFile,
-                displayName = displayName,
-                mimeType = actualFormat.mimeType,
+                sourceFile = fileToSave,
+                displayName = fileNameToSave,
+                mimeType = mimeTypeToSave,
             )
 
             onProgress(100)
@@ -144,6 +193,8 @@ class DirectAudioDownloadTaskExecutor(
             if (!keepForResume) {
                 runCatching { tempFile.delete() }
             }
+            // Dönüştürme çıktısı her durumda geçicidir; MediaStore'a yazıldıktan sonra silinir.
+            convertedFile?.let { runCatching { it.delete() } }
         }
     }
 
@@ -166,7 +217,21 @@ class DirectAudioDownloadTaskExecutor(
             )
     }
 
+    /** Kaydedilecek adı MP3 uzantısına çevirir (ör. `parca.m4a` → `parca.mp3`). */
+    private fun mp3FileName(displayName: String, sourceFormat: AudioFileFormat): String {
+        val suffix = ".${sourceFormat.extension}"
+        val base = if (displayName.endsWith(suffix, ignoreCase = true)) {
+            displayName.dropLast(suffix.length)
+        } else {
+            displayName.substringBeforeLast('.', displayName)
+        }
+        return "${base.ifBlank { "ses" }}.${AudioFileFormat.MP3.extension}"
+    }
+
     private companion object {
         const val HEADER_SIZE = 16
+
+        /** Dönüştürme bekleniyorsa indirme ilerlemesinin ulaşacağı üst sınır. */
+        const val CONVERSION_PROGRESS_START = 70
     }
 }

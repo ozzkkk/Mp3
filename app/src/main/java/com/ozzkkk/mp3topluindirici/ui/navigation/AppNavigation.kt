@@ -79,7 +79,20 @@ fun Mp3Navigation(
         }
 
         composable(HomeMenuItem.LOCAL_AUDIO.route) {
-            LocalAudioScreen(onBack = navController::popBackStack)
+            val viewModel = rememberAppViewModel(container) { appContainer ->
+                LocalAudioViewModel(
+                    queueRepository = appContainer.queueRepository,
+                    importer = appContainer.localConversionImporter,
+                    queueEngine = appContainer.queueEngine,
+                    audioSettingsRepository = appContainer.audioSettingsRepository,
+                    conversionPipeline = appContainer.audioConversionPipeline,
+                )
+            }
+            LocalAudioScreen(
+                viewModel = viewModel,
+                onBack = navController::popBackStack,
+                onOpenQueue = { navController.navigate(HomeMenuItem.QUEUE.route) },
+            )
         }
 
         composable(HomeMenuItem.QUEUE.route) {
