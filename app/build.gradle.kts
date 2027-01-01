@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
 import java.util.Properties
 
 /**
@@ -81,7 +82,7 @@ android {
     signingConfigs {
         getByName("debug") {
             val customKeystorePath = System.getenv("MP3_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }
-            val customKeystore = customKeystorePath?.let { java.io.File(it) }
+            val customKeystore = customKeystorePath?.let { File(it) }
             if (customKeystore != null && customKeystore.isFile) {
                 storeFile = customKeystore
                 storePassword = System.getenv("MP3_DEBUG_KEYSTORE_PASSWORD") ?: "android"
