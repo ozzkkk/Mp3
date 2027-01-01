@@ -16,6 +16,7 @@ import com.ozzkkk.mp3topluindirici.ui.feature.DirectAudioViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.DownloadsScreen
 import com.ozzkkk.mp3topluindirici.ui.feature.DownloadsViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.LocalAudioScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.LocalAudioViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.PlaylistLinkScreen
 import com.ozzkkk.mp3topluindirici.ui.feature.PlaylistLinkViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.QueueScreen
