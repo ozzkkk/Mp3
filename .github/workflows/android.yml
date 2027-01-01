@@ -93,6 +93,8 @@ jobs:
       - name: Debug APK derle, birim testleri ve lint çalıştır
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # Tanımlıysa gerçek bir MP3 bağlantısıyla uçtan uca indirme testi çalışır; yoksa test atlanır.
+          MP3_TEST_URL: ${{ secrets.MP3_TEST_URL }}
         run: |
           set -o pipefail
           ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug 2>&1 | tee gradle-build.log

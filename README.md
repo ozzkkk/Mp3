@@ -330,6 +330,22 @@ giriş noktasını ekler. YouTube liste okuma akışı korunur ve doğrudan ses 
 | `AudioLinkProbeTest` | `HEAD` ile boyut/tür/ad, `HEAD` yok → `Range` + `Content-Range`, boyut bildirilmeyen sunucu, 404 (kalıcı) / 500 (yeniden denenebilir), başlık ayrıştırma |
 | `DirectAudioViewModelTest` | Geçersiz bağlantı, gerçek bilgi gösterimi, kuyruğa ekleme + planlama, Room'dan gelen ilerleme, tekrar ekleme engeli, sorgu hatası uyarısı, tamamlanma/hata yansıması, yeniden deneme |
 | `DownloadsListingTest` | MediaStore satır eşlemesi, tanınmayan/adsız kayıtların elenmesi, sıralama, boş kitaplık, boyut biçimlendirme |
+| `DirectAudioLiveDownloadTest` | **Gerçek** bir MP3 bağlantısıyla uçtan uca indirme (yalnızca `MP3_TEST_URL` tanımlıysa çalışır, yoksa atlanır) |
+
+### Cihazda elle doğrulama (emülatör/cihaz)
+
+CI'da emülatör bulunmadığı için şu adımlar cihazda yapılmalıdır:
+
+1. `./gradlew installDebug` ile kurun, ana menüden **Doğrudan ses bağlantısı** ekranını açın.
+2. İzinli bir MP3 bağlantısı yapıştırın → **Bağlantıyı kontrol et**: dosya adı, biçim ve boyut görünür.
+3. **İndirmeyi başlat** → Kuyruk ve bu ekranda yüzde gerçek verilerle artar.
+4. Kaydı doğrulayın: `adb shell content query --uri content://media/external/audio/media \
+   --projection _display_name,relative_path,size --where "relative_path LIKE '%Mp3 Toplu Indirici%'"`.
+5. Oynatma: **İndirilenler** ekranındaki **Oynat** düğmesi dosyayı sistem oynatıcısıyla açar.
+6. Ağ kesintisi: indirme sırasında ağ bağlantısını kapatın → işlem `WAITING` + "Yeniden denenecek"
+   mesajıyla bekler, bağlantı gelince `Range` ile kaldığı yerden sürer.
+7. Kuyruk kalıcılığı: `adb shell am force-stop com.ozzkkk.mp3topluindirici` → uygulamayı yeniden açın,
+   kuyruk durumu Room'dan geri gelir (yarıda kalan işlem "Duraklatıldı" olarak görünür).
 
 ## Yol haritası
 
