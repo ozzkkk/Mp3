@@ -2,8 +2,9 @@
 
 Kotlin ve Jetpack Compose ile geliştirilen, Android 8.0 (API 26) ve üzerini destekleyen Android uygulaması.
 
-> **4. Aşama:** YouTube Data API ile liste okuma, Room kuyruğu, WorkManager motoru ve **izinli doğrudan
-> ses bağlantıları için gerçek indirme** (MP3/M4A/WAV/OGG → MediaStore, `Music/Mp3 Toplu İndirici`) hazır.
+> **5. Aşama:** Ana menüden **doğrudan ses bağlantısı** eklenebilir; bağlantı doğrulanır, dosya adı/biçim/boyut
+> sunucudan okunur ve **gerçek indirme** mevcut Room + WorkManager kuyruğuyla çalışır
+> (MP3/M4A/WAV/OGG → MediaStore, `Music/Mp3 Toplu İndirici`). İndirilenler ekranı cihaz kitaplığını listeler.
 > **YouTube ses indirmesi yoktur.** YouTube kısıtlamaları veya DRM aşılmaz; indirme yalnızca indirme izni
 > doğrulanmış doğrudan bağlantılarla ve cihazdaki yerel dosyalarla sınırlıdır.
 
@@ -25,11 +26,12 @@ Kotlin ve Jetpack Compose ile geliştirilen, Android 8.0 (API 26) ve üzerini de
 ## Ana ekran menüleri
 
 1. **YouTube liste bağlantısı ekle** — YouTube Data API ile parça adı, kanal adı, süre ve kapak görselini okur; tümünü seç / seçimleri kaldır / tek tek seç ve seçilenleri kuyruğa aktar.
-2. **Yerel ses dosyaları** — yerel ses dosyası yönetimi için hazırlanmış ekran.
-3. **Toplu işlem kuyruğu** — bekleyen, işlenen, tamamlanan ve başarısız işleri durum filtresi, ilerleme yüzdesi ve yeniden deneme ile gösterir; Room veritabanında saklanır.
-4. **İndirilenler** — tamamlanan ses dosyaları için hazırlanmış ekran.
-5. **Ses ayarları** — çıkış biçimi, kalite ve işlem tercihleri (bellekte tutulur).
-6. **Ayarlar** — açık/koyu/sistem teması, dil ve sürüm bilgisi.
+2. **Doğrudan ses bağlantısı** — mp3/m4a/wav/ogg bağlantısını doğrular, dosya adı/biçim/boyutunu sunucudan okur ve **gerçek** indirmeyi başlatır (YouTube akışından ayrıdır).
+3. **Yerel ses dosyaları** — yerel ses dosyası yönetimi için hazırlanmış ekran.
+4. **Toplu işlem kuyruğu** — bekleyen, işlenen, tamamlanan ve başarısız işleri durum filtresi, ilerleme yüzdesi ve yeniden deneme ile gösterir; Room veritabanında saklanır.
+5. **İndirilenler** — cihaz kitaplığındaki (MediaStore) gerçek indirilen dosyaları listeler, "Oynat" ile açar.
+6. **Ses ayarları** — çıkış biçimi, kalite ve işlem tercihleri (bellekte tutulur).
+7. **Ayarlar** — açık/koyu/sistem teması, dil ve sürüm bilgisi.
 
 ## YouTube Data API anahtarı (zorunlu değil, kaynak koda yazılmaz)
 
@@ -113,9 +115,13 @@ Bu aşamada `PlaceholderQueueTaskExecutor` hiçbir ses dosyası indirmez.
 | --- | --- |
 | `android.permission.INTERNET` | YouTube Data API v3 meta verilerini HTTPS üzerinden okumak için zorunludur. İzin yoksa istekler `Permission denied (missing INTERNET permission?)` hatasıyla düşer. |
 | `android.permission.ACCESS_NETWORK_STATE` | Bağlantı durumunu okuyup kullanıcıya anlaşılır hata göstermek için. |
+| `android.permission.WRITE_EXTERNAL_STORAGE` (`maxSdkVersion="28"`) | Yalnızca Android 8–9'da Müzik klasörüne kayıt için; Android 10+ sürümlerinde istenmez (MediaStore `RELATIVE_PATH`). |
 
-`android:usesCleartextTraffic="false"` ile yalnızca HTTPS'e izin verilir; API anahtarı düz metin bir
-bağlantı üzerinden gönderilmez. Depolama/medya izinleri istenmez (indirme henüz yok).
+`android:usesCleartextTraffic="true"`: kullanıcının yapıştırdığı doğrudan ses bağlantıları `http://` veya
+`https://` olabilir (5. aşama gereksinimi). YouTube Data API istekleri koda gömülü `https://` adresine
+sabittir; API anahtarı hiçbir zaman düz metin bir bağlantıyla gönderilmez. Medya izinleri (ör.
+`READ_MEDIA_AUDIO`) **istenmez**: uygulama yalnızca kendi kaydettiği dosyaları MediaStore üzerinden
+görüntüler, başka uygulamaların kitaplığına erişmez.
 
 CI, derleme sonrası `aapt2 dump permissions` ile **INTERNET izninin APK'ya gerçekten girdiğini** doğrular.
 
@@ -282,11 +288,55 @@ Başlat / Duraklat / Devam et kontrolleri ve gerçek yüzde göstergesi aynen ku
 | `AudioFileFormatTest` | MP3/M4A/WAV/OGG biçim tanıma (uzantı, `Content-Type`, ilk baytlar) ve URL doğrulama |
 | `QueueRetryTest` | Yeniden deneme, deneme sınırı, sıralı yürütme (aynı anda tek iş) |
 
+## 5. Aşama: Doğrudan ses bağlantısı ekleme
+
+4. aşamadaki indirme motoru **yeniden yazılmadı**; bu aşama motoru cihazda kullanılabilir hâle getiren
+giriş noktasını ekler. YouTube liste okuma akışı korunur ve doğrudan ses akışından ayrı tutulur.
+
+### Akış
+
+1. **Bağlantı doğrulama** — `ValidateDirectAudioUrlUseCase`: `http`/`https`, YouTube dışı adres,
+   uzantı `mp3`/`m4a`/`wav`/`ogg`. Hatalar Türkçe açıklanır.
+2. **Gerçek bağlantı bilgisi** — `HttpAudioLinkProbe`: `HEAD` isteğiyle dosya adı (`Content-Disposition`),
+   içerik türü ve boyut (`Content-Length`) okunur; `HEAD` desteklenmiyorsa `Range: bytes=0-0` isteğiyle
+   toplam boyut `Content-Range` başlığından alınır. Sunucu bildirmiyorsa alan **boş kalır** (tahmin yok).
+3. **Onay ve kuyruk** — işlem `DIRECT_AUDIO` türüyle Room kuyruğuna eklenir, `QueueEngine` ile
+   WorkManager'a planlanır. Aynı URL ikinci kez eklenmez.
+4. **Gerçek indirme** — 4. aşama hattı çalışır: akış indirme, `Range` ile devam, içerik doğrulama,
+   MediaStore kaydı → `Music/Mp3 Toplu İndirici`.
+5. **Gerçek ilerleme** — yüzde Room'daki işlem satırından okunur; değer indirme sırasında gerçek
+   baytlardan güncellenir. Sahte/tahmini yüzde gösterilmez.
+6. **İndirilenler** — `MediaStoreDownloadsRepository` cihaz kitaplığını sorgular (`ContentObserver` ile
+   otomatik yenilenir); liste ad, biçim ve boyutla gösterilir, "Oynat" dosyayı sistem oynatıcısıyla açar.
+7. **Hata yönetimi** — doğrulama hatası, erişim reddi (401/403), bulunamadı (404), sunucu hatası (5xx),
+   geçici ağ hatası ve kayıt hatası ayrı mesajlarla; geçici hatalarda işlem `FAILED` ise "Yeniden dene"
+   düğmesi `retry` + planlama yapar.
+
+### Yeni/değişen dosyalar
+
+| Dosya | Görev |
+| --- | --- |
+| `data/download/AudioLinkProbe.kt` | `HEAD`/`Range` ile gerçek dosya adı, tür ve boyut sorgusu |
+| `ui/feature/DirectAudioViewModel.kt` | Doğrulama, sorgu, kuyruğa ekleme, gerçek durum/ilerleme |
+| `ui/feature/DirectAudioScreen.kt` | Yeni menü ekranı (bilgi kartı, durum kartı, hata mesajları) |
+| `data/download/MediaStoreDownloadsRepository.kt` | İndirilenler listesi (MediaStore + `ContentObserver`) |
+| `data/download/DownloadedAudioMapper.kt` | MediaStore satırı → liste modeli eşlemesi (saf fonksiyon) |
+| `ui/feature/DownloadsScreen.kt` | Gerçek liste, boyut/biçim, "Oynat" ve "Yenile" |
+
+### Test kapsamı (JVM)
+
+| Test | Kapsam |
+| --- | --- |
+| `AudioLinkProbeTest` | `HEAD` ile boyut/tür/ad, `HEAD` yok → `Range` + `Content-Range`, boyut bildirilmeyen sunucu, 404 (kalıcı) / 500 (yeniden denenebilir), başlık ayrıştırma |
+| `DirectAudioViewModelTest` | Geçersiz bağlantı, gerçek bilgi gösterimi, kuyruğa ekleme + planlama, Room'dan gelen ilerleme, tekrar ekleme engeli, sorgu hatası uyarısı, tamamlanma/hata yansıması, yeniden deneme |
+| `DownloadsListingTest` | MediaStore satır eşlemesi, tanınmayan/adsız kayıtların elenmesi, sıralama, boş kitaplık, boyut biçimlendirme |
+
 ## Yol haritası
 
 - [x] 1. Aşama: Proje altyapısı, Türkçe arayüz, menüler, mimari, CI
 - [x] 2. Aşama: YouTube Data API liste okuma, parça seçimi, Room kuyruğu, WorkManager altyapısı
 - [x] 3. Aşama: Kuyruk işlem motoru (planlama, ilerleme, duraklat/devam, hata mesajları)
 - [x] 4. Aşama: İzinli kaynaklar için gerçek ses indirme, MediaStore kaydı, otomatik yeniden deneme
-- [ ] 5. Aşama: Dönüştürme/etiketleme ve gelişmiş kuyruk yönetimi
-- [ ] 6. Aşama: Yerel ses dosyaları ve temel ses düzenleme
+- [x] 5. Aşama: Doğrudan ses bağlantısı ekleme (menü, doğrulama, gerçek boyut, kuyruk, indirilenler listesi)
+- [ ] 6. Aşama: Dönüştürme/etiketleme ve gelişmiş kuyruk yönetimi
+- [ ] 7. Aşama: Yerel ses dosyaları ve temel ses düzenleme

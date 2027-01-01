@@ -84,11 +84,20 @@ data class LocalAudioFile(
     val durationMillis: Long = 0L,
 )
 
-/** Tamamlanmış indirme çıktısı (1. aşamada boş liste). */
+/** Cihaz kitaplığındaki (MediaStore) gerçek indirme çıktısı. */
 data class DownloadedAudio(
     val id: String,
     val displayName: String,
     val sizeBytes: Long = 0L,
+    /** Dosyayı açmak/oynatmak için içerik adresi (`content://...`); bilinmiyorsa `null`. */
+    val contentUri: String? = null,
+    val mimeType: String? = null,
+    /** Tanınan biçim etiketi (MP3/M4A/WAV/OGG); bilinmiyorsa `null`. */
+    val formatLabel: String? = null,
+    /** Dosyanın kitaplıktaki klasörü/yolu. */
+    val folderPath: String? = null,
+    /** Kitaplığa eklenme zamanı (epoch ms); bilinmiyorsa 0. */
+    val addedAtMillis: Long = 0L,
 )
 
 enum class AudioFormat(val label: String) {

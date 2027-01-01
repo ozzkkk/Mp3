@@ -13,6 +13,9 @@ import com.ozzkkk.mp3topluindirici.data.local.LastPlaylistStore
 import com.ozzkkk.mp3topluindirici.data.local.Mp3Database
 import com.ozzkkk.mp3topluindirici.data.local.playlistDataStore
 import com.ozzkkk.mp3topluindirici.data.download.AudioDownloader
+import com.ozzkkk.mp3topluindirici.data.download.AudioLinkProbe
+import com.ozzkkk.mp3topluindirici.data.download.HttpAudioLinkProbe
+import com.ozzkkk.mp3topluindirici.data.download.MediaStoreDownloadsRepository
 import com.ozzkkk.mp3topluindirici.data.download.AudioFileSaver
 import com.ozzkkk.mp3topluindirici.data.download.HttpAudioDownloader
 import com.ozzkkk.mp3topluindirici.data.download.MediaStoreAudioSaver
@@ -63,6 +66,9 @@ interface AppContainer {
     val queueTaskExecutor: QueueTaskExecutor
     val audioDownloader: AudioDownloader
     val audioFileSaver: AudioFileSaver
+
+    /** İndirme öncesi bağlantı bilgisi sorgusu (dosya adı, tür, boyut). */
+    val audioLinkProbe: AudioLinkProbe
     val queueWorkScheduler: QueueWorkScheduler
     val queueItemRunner: QueueItemRunner
     val queueEngine: QueueEngine
@@ -92,7 +98,16 @@ class DefaultAppContainer(
     }
 
     override val localAudioRepository: LocalAudioRepository = StubLocalAudioRepository()
-    override val downloadsRepository: DownloadsRepository = StubDownloadsRepository()
+
+    /** İndirilenler: cihaz kitaplığından gerçek dosyalar (önizlemede boş stub). */
+    override val downloadsRepository: DownloadsRepository by lazy {
+        val activeContext = appContext
+        if (activeContext == null) {
+            StubDownloadsRepository()
+        } else {
+            MediaStoreDownloadsRepository(activeContext)
+        }
+    }
     override val audioSettingsRepository = InMemoryAudioSettingsRepository()
     override val appPreferencesRepository = InMemoryAppPreferencesRepository()
     override val validatePlaylistUrl = ValidatePlaylistUrlUseCase()
@@ -107,9 +122,9 @@ class DefaultAppContainer(
 
     /** Son liste DataStore'da saklanır; Context yoksa (önizleme/test) bellek içi depo kullanılır. */
     override val lastPlaylistStore: LastPlaylistStore by lazy {
-        val appContext = context
-        if (appContext != null) {
-            DataStoreLastPlaylistStore(appContext.playlistDataStore)
+        val activeContext = context
+        if (activeContext != null) {
+            DataStoreLastPlaylistStore(activeContext.playlistDataStore)
         } else {
             InMemoryLastPlaylistStore()
         }
@@ -118,6 +133,8 @@ class DefaultAppContainer(
     override val permissionPolicy = AudioSourcePermissionPolicy()
 
     override val audioDownloader: AudioDownloader by lazy { HttpAudioDownloader() }
+
+    override val audioLinkProbe: AudioLinkProbe by lazy { HttpAudioLinkProbe() }
 
     override val audioFileSaver: AudioFileSaver by lazy {
         MediaStoreAudioSaver(requireNotNull(context))

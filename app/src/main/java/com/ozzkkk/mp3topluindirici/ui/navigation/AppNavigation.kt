@@ -11,6 +11,8 @@ import com.ozzkkk.mp3topluindirici.di.rememberAppViewModel
 import com.ozzkkk.mp3topluindirici.domain.model.AppThemeMode
 import com.ozzkkk.mp3topluindirici.ui.feature.AudioSettingsScreen
 import com.ozzkkk.mp3topluindirici.ui.feature.AudioSettingsViewModel
+import com.ozzkkk.mp3topluindirici.ui.feature.DirectAudioScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.DirectAudioViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.DownloadsScreen
 import com.ozzkkk.mp3topluindirici.ui.feature.DownloadsViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.LocalAudioScreen
@@ -24,7 +26,7 @@ import com.ozzkkk.mp3topluindirici.ui.home.HomeScreen
 
 const val HOME_ROUTE = "home"
 
-/** Uygulama içi gezinme: ana ekran ve altı menü bölümü. */
+/** Uygulama içi gezinme: ana ekran ve yedi menü bölümü. */
 @Composable
 fun Mp3Navigation(
     container: AppContainer,
@@ -60,6 +62,22 @@ fun Mp3Navigation(
             PlaylistLinkScreen(viewModel = viewModel, onBack = navController::popBackStack)
         }
 
+        composable(HomeMenuItem.DIRECT_AUDIO.route) {
+            val viewModel = rememberAppViewModel(container) { appContainer ->
+                DirectAudioViewModel(
+                    queueRepository = appContainer.queueRepository,
+                    probe = appContainer.audioLinkProbe,
+                    queueEngine = appContainer.queueEngine,
+                )
+            }
+            DirectAudioScreen(
+                viewModel = viewModel,
+                onBack = navController::popBackStack,
+                onOpenQueue = { navController.navigate(HomeMenuItem.QUEUE.route) },
+                onOpenDownloads = { navController.navigate(HomeMenuItem.DOWNLOADS.route) },
+            )
+        }
+
         composable(HomeMenuItem.LOCAL_AUDIO.route) {
             LocalAudioScreen(onBack = navController::popBackStack)
         }
@@ -78,7 +96,7 @@ fun Mp3Navigation(
             val viewModel = rememberAppViewModel(container) { appContainer ->
                 DownloadsViewModel(appContainer.downloadsRepository)
             }
-            DownloadsScreen(onBack = navController::popBackStack)
+            DownloadsScreen(viewModel = viewModel, onBack = navController::popBackStack)
         }
 
         composable(HomeMenuItem.AUDIO_SETTINGS.route) {

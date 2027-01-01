@@ -58,6 +58,9 @@ interface LocalAudioRepository {
 
 interface DownloadsRepository {
     fun observeDownloads(): StateFlow<List<DownloadedAudio>>
+
+    /** Cihaz kitaplığını yeniden okur (MediaStore sorgusu). Gerçek veri olmayan uygulamalarda no-op'tur. */
+    suspend fun refresh() = Unit
 }
 
 interface AudioSettingsRepository {

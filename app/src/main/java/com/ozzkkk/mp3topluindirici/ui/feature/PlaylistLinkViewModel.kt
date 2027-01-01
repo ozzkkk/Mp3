@@ -14,11 +14,8 @@ import com.ozzkkk.mp3topluindirici.domain.model.PlaylistLink
 import com.ozzkkk.mp3topluindirici.domain.model.QueueItem
 import com.ozzkkk.mp3topluindirici.domain.model.QueueItemKind
 import com.ozzkkk.mp3topluindirici.domain.model.QueueItemStatus
-import com.ozzkkk.mp3topluindirici.domain.usecase.DirectAudioUrlError
-import com.ozzkkk.mp3topluindirici.domain.usecase.DirectAudioUrlValidation
 import com.ozzkkk.mp3topluindirici.domain.usecase.PlaylistUrlError
 import com.ozzkkk.mp3topluindirici.domain.usecase.PlaylistUrlValidation
-import com.ozzkkk.mp3topluindirici.domain.usecase.ValidateDirectAudioUrlUseCase
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
 import com.ozzkkk.mp3topluindirici.work.QueueEngine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,9 +39,6 @@ data class PlaylistLinkUiState(
     val enqueuedCount: Int = 0,
     /** Cihazda saklanan kopyadan geri yüklendi mi (API kotası harcanmadı). */
     val restoredFromStore: Boolean = false,
-    /** Doğrudan ses bağlantısı girişi (mp3/m4a/wav/ogg). */
-    val directAudioUrl: String = "",
-    val directAudioError: DirectAudioUrlError? = null,
     /** Şu anda ekranda duran listenin bağlantısı; aynı liste için tekrar istek atılmasını önler. */
     val loadedUrl: String? = null,
 )
@@ -56,7 +50,6 @@ class PlaylistLinkViewModel(
     private val youtubePlaylistRepository: YouTubePlaylistRepository? = null,
     private val queueEngine: QueueEngine? = null,
     private val lastPlaylistStore: LastPlaylistStore? = null,
-    private val validateDirectAudioUrl: ValidateDirectAudioUrlUseCase = ValidateDirectAudioUrlUseCase(),
 ) : ViewModel() {
 
     private val formState = MutableStateFlow(PlaylistLinkUiState())
@@ -296,48 +289,6 @@ class PlaylistLinkViewModel(
                 )
             }
             persistSelection()
-        }
-    }
-
-    fun onDirectAudioUrlChanged(value: String) {
-        formState.update { it.copy(directAudioUrl = value, directAudioError = null, infoMessage = null) }
-    }
-
-    /**
-     * İzinli doğrudan ses bağlantısını kuyruğa ekler ve gerçek indirmeyi başlatır.
-     * YouTube adresleri burada reddedilir; liste okuma ayrı akıştadır.
-     */
-    fun onAddDirectAudioClicked() {
-        val state = formState.value
-        when (val result = validateDirectAudioUrl(state.directAudioUrl)) {
-            is DirectAudioUrlValidation.Invalid -> {
-                formState.update { it.copy(directAudioError = result.error, infoMessage = null) }
-            }
-            is DirectAudioUrlValidation.Valid -> {
-                val now = System.currentTimeMillis()
-                val item = QueueItem(
-                    id = UUID.randomUUID().toString(),
-                    title = result.link.suggestedFileName,
-                    sourceUrl = result.link.url,
-                    kind = QueueItemKind.DIRECT_AUDIO,
-                    status = QueueItemStatus.PLANNED,
-                    progress = 0,
-                    createdAtMillis = now,
-                    updatedAtMillis = now,
-                )
-                viewModelScope.launch {
-                    queueRepository.enqueue(item)
-                    val startResult = queueEngine?.startItems(listOf(item.id))
-                    formState.update {
-                        it.copy(
-                            directAudioUrl = "",
-                            directAudioError = null,
-                            infoMessage = "Ses indirmesi kuyruğa eklendi. " +
-                                (startResult?.message ?: "Kuyruk ekranından Başlat ile çalıştırabilirsiniz."),
-                        )
-                    }
-                }
-            }
         }
     }
 

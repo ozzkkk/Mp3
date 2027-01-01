@@ -138,8 +138,10 @@ class MediaStoreAudioSaver(
         }
     }
 
-    private companion object {
+    companion object {
+        /** Dosyaların kaydedildiği Müzik alt klasörü (indirilenler listesi de bu klasörü sorgular). */
         const val FOLDER_NAME = "Mp3 Toplu Indirici"
-        const val BUFFER_SIZE = 64 * 1024
+
+        private const val BUFFER_SIZE = 64 * 1024
     }
 }

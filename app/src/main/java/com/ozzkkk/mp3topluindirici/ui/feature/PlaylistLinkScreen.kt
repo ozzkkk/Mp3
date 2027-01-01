@@ -55,7 +55,6 @@ import com.ozzkkk.mp3topluindirici.data.remote.youtube.PlaylistFetchError
 import com.ozzkkk.mp3topluindirici.data.repository.InMemoryPlaylistRepository
 import com.ozzkkk.mp3topluindirici.data.repository.InMemoryQueueRepository
 import com.ozzkkk.mp3topluindirici.domain.model.PlaylistLink
-import com.ozzkkk.mp3topluindirici.domain.usecase.DirectAudioUrlError
 import com.ozzkkk.mp3topluindirici.domain.usecase.PlaylistUrlError
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
 import com.ozzkkk.mp3topluindirici.ui.theme.Mp3Theme
@@ -149,48 +148,6 @@ fun PlaylistLinkScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(imageVector = Icons.Rounded.AddLink, contentDescription = null)
                                 Text("Bağlantıyı taslak olarak ekle")
-                            }
-                        }
-                        Spacer(Modifier.height(20.dp))
-                        Text(
-                            text = "Doğrudan ses bağlantısı (mp3, m4a, wav, ogg)",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Yalnızca indirme hakkına sahip olduğunuz dosyaları ekleyin. " +
-                                "YouTube adresleri ses indirmesi için kabul edilmez; liste okuma yukarıdaki alandadır.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = state.directAudioUrl,
-                            onValueChange = viewModel::onDirectAudioUrlChanged,
-                            label = { Text("Ses dosyası URL'si") },
-                            placeholder = { Text("https://ornek.com/ses.mp3") },
-                            singleLine = true,
-                            isError = state.directAudioError != null,
-                            supportingText = {
-                                val error = state.directAudioError
-                                if (error != null) {
-                                    Text(directAudioErrorMessage(error))
-                                } else {
-                                    Text("HTTP/HTTPS · mp3, m4a, wav veya ogg")
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = viewModel::onAddDirectAudioClicked,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(imageVector = Icons.Rounded.MusicNote, contentDescription = null)
-                                Text("Ses bağlantısını kuyruğa ekle")
                             }
                         }
                     }
@@ -534,14 +491,6 @@ private fun errorMessage(error: PlaylistUrlError): String = stringResource(
     },
 )
 
-private fun directAudioErrorMessage(error: DirectAudioUrlError): String = when (error) {
-    DirectAudioUrlError.EMPTY -> "Bir ses dosyası bağlantısı girin."
-    DirectAudioUrlError.INVALID_SCHEME -> "Bağlantı http:// veya https:// ile başlamalıdır."
-    DirectAudioUrlError.YOUTUBE_NOT_ALLOWED ->
-        "YouTube adresleri ses indirmesi için kullanılamaz. Liste okumak için yukarıdaki alanı kullanın."
-    DirectAudioUrlError.UNSUPPORTED_FORMAT ->
-        "Yalnızca mp3, m4a, wav ve ogg uzantılı doğrudan ses bağlantıları desteklenir."
-}
 
 private fun fetchErrorMessage(error: PlaylistFetchError): String = when (error) {
     PlaylistFetchError.API_KEY_MISSING -> "YouTube Data API anahtarı yapılandırılmamış."

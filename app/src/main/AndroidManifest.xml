@@ -17,6 +17,11 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!--
+        `usesCleartextTraffic=true`: kullanıcının yapıştırdığı doğrudan ses bağlantıları http:// veya
+        https:// olabilir (5. aşama gereksinimi). YouTube Data API istekleri her durumda HTTPS'e sabittir
+        (`https://www.googleapis.com`). Yalnızca kullanıcı onayıyla, doğrulanmış ses bağlantıları indirilir.
+    -->
     <application
         android:name=".Mp3Application"
         android:allowBackup="false"
@@ -25,7 +30,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Mp3TopluIndirici"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
 
         <!-- WorkManager on-demand başlatma: Mp3Application WorkerFactory'si ile yapılandırılır. -->
         <provider
