@@ -17,6 +17,7 @@ import com.ozzkkk.mp3topluindirici.data.convert.AudioConversionPipeline
 import com.ozzkkk.mp3topluindirici.data.convert.LameMp3Encoder
 import com.ozzkkk.mp3topluindirici.data.convert.LocalConversionImporter
 import com.ozzkkk.mp3topluindirici.data.convert.MediaCodecPcmDecoder
+import com.ozzkkk.mp3topluindirici.data.convert.TempFileJanitor
 import com.ozzkkk.mp3topluindirici.data.download.AudioDownloader
 import com.ozzkkk.mp3topluindirici.data.convert.MediaMetadataAudioReader
 import com.ozzkkk.mp3topluindirici.data.download.AudioLinkProbe
@@ -42,6 +43,8 @@ import com.ozzkkk.mp3topluindirici.data.repository.QueueRepository
 import com.ozzkkk.mp3topluindirici.data.repository.StubDownloadsRepository
 import com.ozzkkk.mp3topluindirici.data.repository.StubLocalAudioRepository
 import com.ozzkkk.mp3topluindirici.domain.model.AudioSettings
+import com.ozzkkk.mp3topluindirici.domain.model.QueueItemKind
+import com.ozzkkk.mp3topluindirici.domain.model.QueueItemStatus
 import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
 import com.ozzkkk.mp3topluindirici.work.CacheDownloadTempFileProvider
@@ -216,6 +219,7 @@ class DefaultAppContainer(
                 saver = audioFileSaver,
                 settingsProvider = { currentAudioSettings() },
                 tempFiles = localConversionTempFiles,
+                importCleaner = localConversionImporter,
             ),
             directDownloadExecutor = DirectAudioDownloadTaskExecutor(
                 permissionPolicy = permissionPolicy,
@@ -241,16 +245,36 @@ class DefaultAppContainer(
         QueueEngine(queueRepository, queueWorkScheduler, permissionPolicy)
     }
 
+    /**
+     * Uygulama beklenmedik şekilde kapandığında geride kalan geçici dosyaları temizler.
+     *
+     * - İndirme tamponları 24 saatten eskiyse silinir ([CacheDownloadTempFileProvider.removeStaleFiles]).
+     * - İçe aktarılan kaynak kopyaları: kuyrukta etkin bir işe ait **değilse** ve 1 saatten eskiyse,
+     *   ayrıca 24 saatten eski olanlar her durumda silinir ([TempFileJanitor]).
+     * - Dönüştürme çıktıları aynı politikayla temizlenir.
+     *
+     * Kullanıcının kaynak dosyaları hiçbir koşulda silinmez: yalnızca uygulamanın önbelleği taranır.
+     */
     override fun cleanupStaleDownloadBuffers() {
         val activeContext = appContext ?: return
         downloadTempFiles.removeStaleFiles()
-        localConversionImporter?.removeStaleImports()
-        // Dönüştürme çıktıları da önbellekte birikmesin.
-        val conversionDirectory = File(activeContext.cacheDir, CONVERSION_DIRECTORY)
+
+        // Kuyrukta etkin (henüz bitmemiş) işlerin kaynak yolları korunur.
+        val referencedSources = queueRepository.observeItems().value
+            .filter { item ->
+                item.kind == QueueItemKind.LOCAL_CONVERSION &&
+                    (item.isPending || item.isRunning || item.status == QueueItemStatus.PAUSED)
+            }
+            .mapNotNull { item -> item.sourceUrl }
+            .toSet()
+        localConversionImporter?.removeStaleImports(referencedSources = referencedSources)
+
         val now = System.currentTimeMillis()
-        conversionDirectory.listFiles()
-            ?.filter { it.isFile && now - it.lastModified() > CONVERSION_STALE_MILLIS }
-            ?.forEach { runCatching { it.delete() } }
+        val conversionFiles = File(activeContext.cacheDir, CONVERSION_DIRECTORY)
+            .listFiles()
+            ?.filter { it.isFile }
+            ?: emptyList()
+        TempFileJanitor.deleteAll(TempFileJanitor.planCleanup(conversionFiles, emptySet(), now))
     }
 
     private companion object {

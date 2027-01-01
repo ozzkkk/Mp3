@@ -2,6 +2,8 @@ package com.ozzkkk.mp3topluindirici.work
 
 import com.ozzkkk.mp3topluindirici.data.convert.AudioConversionException
 import com.ozzkkk.mp3topluindirici.data.convert.AudioConversionPipeline
+import com.ozzkkk.mp3topluindirici.data.convert.LocalTempFileCleaner
+import com.ozzkkk.mp3topluindirici.data.convert.OutputFileName
 import com.ozzkkk.mp3topluindirici.data.download.AudioFileSaver
 import com.ozzkkk.mp3topluindirici.domain.model.AudioFileFormat
 import com.ozzkkk.mp3topluindirici.domain.model.AudioSettings
@@ -82,6 +84,11 @@ class LocalAudioQueueTaskExecutor(
     private val settingsProvider: (suspend () -> AudioSettings)? = null,
     /** Dönüştürme çıktısı için geçici dosya sağlayıcısı. */
     private val tempFiles: LocalConversionTempFileProvider? = null,
+    /**
+     * İçe aktarılmış geçici kaynak kopyasını temizleyen bileşen. Kullanıcının kaynak dosyasına
+     * asla dokunmaz (yalnızca uygulama önbelleğindeki kopyaları siler).
+     */
+    private val importCleaner: LocalTempFileCleaner? = null,
 ) : QueueTaskExecutor {
 
     override suspend fun execute(item: QueueItem, onProgress: suspend (Int) -> Unit) {
@@ -120,8 +127,13 @@ class LocalAudioQueueTaskExecutor(
             return
         }
 
-        streamVerifyMp3(file, totalBytes, onProgress)
-        onProgress(100)
+        try {
+            streamVerifyMp3(file, totalBytes, onProgress)
+            onProgress(100)
+        } finally {
+            // İş bitti: geçici kaynak kopyası artık gerekmiyor (kullanıcı dosyası korunur).
+            importCleaner?.deleteImportedCopy(file)
+        }
     }
 
     /** Dönüştürme yapılabilecek mi? Yapılamıyorsa `null` döner (yalnızca doğrulama yapılır). */
@@ -170,14 +182,22 @@ class LocalAudioQueueTaskExecutor(
                     cause = error,
                 )
             }
+            // Kaynak adı korunur; yalnızca uzantı MP3 olur. Çakışmada üzerine yazılmaz,
+            // güvenli numaralandırma saver (MediaStore) katmanında uygulanır.
+            val (baseName, _) = OutputFileName.baseAndExtension(file.name)
             plan.saver.save(
                 sourceFile = result.file,
-                displayName = "${file.nameWithoutExtension}.${AudioFileFormat.MP3.extension}",
+                displayName = "${baseName.ifBlank { "ses" }}.${AudioFileFormat.MP3.extension}",
                 mimeType = AudioFileFormat.MP3.mimeType,
             )
             onProgress(100)
         } finally {
+            // Dönüştürme çıktısı her durumda geçicidir.
             runCatching { tempFile.delete() }
+            // Geçici kaynak kopyası: başarı, iptal veya hata — her durumda silinir.
+            // (Yeniden deneme gerekirse dosya yeniden seçilir.) Kullanıcının kaynak dosyası silinmez;
+            // temizleyici yalnızca uygulama önbelleğindeki kopyalara dokunur.
+            importCleaner?.deleteImportedCopy(file)
         }
     }
 

@@ -426,6 +426,50 @@ LAME **LGPL-2.0+** altındadır. Kaynak bu depoda (`app/src/main/cpp/lame`, `COP
 APK içinde (`assets/licenses/lame-LGPL-2.0.txt`) bulunur; kütüphane ayrı bir `.so` olarak dinamik
 yüklenir, böylece LGPL'nin yeniden bağlama koşulu sağlanır. Uygulamanın kendi kodu GPL değildir.
 
+## 7. Aşama: Geçici dosya yönetimi ve çıktı adlandırma
+
+Cihaz testinde (6. aşama) çıktının `Over_the_Horizon_1.mp3` adıyla kaydedilmesi iki sorunu ortaya
+çıkardı: içe aktarılan geçici kopya iş sonunda silinmiyordu ve ad, MediaStore/önbellek çakışması
+yüzünden bozuluyordu. Bu aşama yalnızca bu iki konuyu düzeltir; kuyruk/dönüştürme motoru değişmez.
+
+### Yapılan düzeltmeler
+
+| Konu | Önce | Şimdi |
+| --- | --- | --- |
+| Geçici kopya adı | `imports/<ad>_1.m4a` (çakışmada `_1`) | `imports/<iş-kimliği>/<kaynak adı>` — her iş kendi klasöründe, **ad birebir korunur** |
+| Başarılı iş sonrası | Kopya önbellekte kalıyordu | Kopya silinir, boş iş klasörü de temizlenir |
+| İptal / hata sonrası | Kopya kalıyordu | `finally` bloğunda silinir (iptal ve kalıcı hata dahil) |
+| Süreç ölümü (uygulama çökmesi) | Yalnızca 24 saatten eskiler açılışta | `TempFileJanitor`: 24 saatten eskiler **her durumda**, kuyrukta referansı olmayanlar 1 saat sonra silinir |
+| Çıktı adı | MediaStore'un belirsiz otomatik yeniden adlandırması | `OutputFileName`: `parça.mp3` → `parça (1).mp3` → `parça (2).mp3` (üzerine asla yazılmaz) |
+| Kullanıcı kaynak dosyası | — | **Hiçbir koşulda silinmez**: temizleyici yalnızca `cache/imports/` altındaki yolları siler (kanonik yol denetimi) |
+
+### Dosyalar
+
+| Dosya | Görev |
+| --- | --- |
+| `data/convert/LocalConversionImporter.kt` | İş başına klasör, ad koruma, güvenli silme (`LocalTempFileCleaner`), eski kopya temizliği |
+| `data/convert/TempFileJanitor.kt` | Saf temizleme politikası (yaş + kuyruk referansı) |
+| `data/convert/OutputFileName.kt` | Saf adlandırma politikası (çakışmada güvenli numaralandırma) |
+| `work/QueueTaskExecutor.kt` | Başarı/iptal/hata sonrası geçici kopya temizliği, ad korunarak kayıt |
+| `data/download/AudioFileSaver.kt` | MediaStore çakışma denetimi (`RELATIVE_PATH` sorgusu), Android 8–9'da atomik `createNewFile()` |
+| `di/AppContainer.kt` | Açılış temizliği: kuyrukta etkin işlerin kaynakları korunur |
+
+### Test kapsamı (JVM)
+
+| Test | Kapsam |
+| --- | --- |
+| `OutputFileNameTest` | Ad koruma, `(1)`/`(2)` numaralandırma, dolu numaraların atlanması, büyük/küçük harf duyarsızlığı, uzantısız ad, çok noktalı ad, üst sınır |
+| `TempFileJanitorTest` | Etkin işin dosyası korunur, sahipsiz genç dosya korunur, sahipsiz eski dosya silinir, çok eski dosya referansla birlikte silinir, açılışta gerçek silme |
+| `LocalAudioTempCleanupTest` | Başarı sonrası kopya silinir + kullanıcı dosyası korunur, aynı adlı iki farklı kaynak → `parca.mp3` / `parca (1).mp3`, hata sonrası temizlik, iptal sonrası temizlik, MP3 kaynağının kopyası da temizlenir, temizleyici yokken silme yok |
+
+### Cihazda doğrulanması gerekenler (bu aşamada otomatik test edilemez)
+
+- MediaStore `RELATIVE_PATH` sorgusunun gerçek cihazda doğru adları döndürmesi (JVM'de Android API yok).
+- Aynı adlı iki dosyanın kitaplıkta `parça.mp3` ve `parça (1).mp3` olarak görünmesi.
+- Android 8–9 yolunda `createNewFile()` ile çakışmasız kayıt.
+- Uygulama zorla kapatıldıktan sonra açılışta `cache/imports` altında eski kopya kalmaması:
+  `adb shell run-as com.ozzkkk.mp3topluindirici ls cache/imports`.
+
 ## Yol haritası
 
 - [x] 1. Aşama: Proje altyapısı, Türkçe arayüz, menüler, mimari, CI
@@ -434,4 +478,5 @@ yüklenir, böylece LGPL'nin yeniden bağlama koşulu sağlanır. Uygulamanın k
 - [x] 4. Aşama: İzinli kaynaklar için gerçek ses indirme, MediaStore kaydı, otomatik yeniden deneme
 - [x] 5. Aşama: Doğrudan ses bağlantısı ekleme (menü, doğrulama, gerçek boyut, kuyruk, indirilenler listesi)
 - [x] 6. Aşama: MP3 dönüştürme altyapısı (MediaCodec → LAME/JNI, ID3 etiketleme, ayarların bağlanması)
-- [ ] 7. Aşama: Gelişmiş ses düzenleme (kesme/birleştirme) ve gelişmiş kuyruk yönetimi
+- [x] 7. Aşama: Geçici dosya yönetimi ve güvenli çıktı adlandırma
+- [ ] 8. Aşama: Gelişmiş ses düzenleme (kesme/birleştirme) ve gelişmiş kuyruk yönetimi
