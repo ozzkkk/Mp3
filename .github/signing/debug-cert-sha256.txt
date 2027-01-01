@@ -1,0 +1,7 @@
+# CI'da APK'yı imzalayan sertifikanın SHA-256 parmak izi.
+#
+# Neden gerekli: aynı anahtarla imzalanmayan APK, mevcut kurulumun üzerine kurulamaz
+# (INSTALL_FAILED_UPDATE_INCOMPATIBLE). CI, anahtar deposunu önbellekte tutar ve bu değeri
+# doğrular. Değer boşsa ilk çalıştırma uyarı verir; çalıştırmanın bildirdiği değeri buraya yazın.
+#
+# Biçim: tek satır, 64 karakterlik büyük/küçük harf duyarsız hex (boşluk/ayraç yok).

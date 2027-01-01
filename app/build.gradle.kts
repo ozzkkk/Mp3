@@ -44,8 +44,11 @@ android {
         applicationId = "com.ozzkkk.mp3topluindirici"
         minSdk = 26 // Android 8.0 (Oreo)
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        // Her sürümde artırılır: APK mevcut kurulumun üzerine kurulabilsin.
+        versionCode = 3
+        versionName = "0.3.0"
+        // Cihaz (instrumentation) testleri: androidTest kaynakları bu runner ile çalışır.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // MP3 kodlayıcı .so dosyaları yalnızca gerçekten kullanılan mimariler için derlenir.
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -130,4 +133,10 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+
+    // Cihaz doğrulamaları (aynı adlı dosya çakışması, ID3 etiketleri, gerçek LAME kodlama).
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
 }

@@ -470,6 +470,42 @@ yüzünden bozuluyordu. Bu aşama yalnızca bu iki konuyu düzeltir; kuyruk/dön
 - Uygulama zorla kapatıldıktan sonra açılışta `cache/imports` altında eski kopya kalmaması:
   `adb shell run-as com.ozzkkk.mp3topluindirici ls cache/imports`.
 
+## Cihaz doğrulamaları (issue #3) ve APK güncelleme uyumluluğu
+
+### Cihaz testlerini çalıştırma
+
+CI'da emülatör yok; cihaz testleri **elle** çalıştırılır. Tüm doğrulamalar tek komutla yapılır:
+
+```bash
+# Cihazı bağlayın (USB hata ayıklama açık) ve kurulumun üzerine yazılmasına izin verin.
+./gradlew connectedDebugAndroidTest
+```
+
+| Test sınıfı | Doğruladığı şey |
+| --- | --- |
+| `LameEncoderDeviceTest` | Gerçek LAME kütüphanesi yükleniyor, sürüm bildiriyor, geçerli MPEG çerçevesi üretiyor; iki oturum aynı anda bağımsız kodluyor; geçersiz yapılandırma hata veriyor |
+| `Id3TagDeviceTest` | ID3v2.3 etiketleri (Türkçe karakterler dahil) yazılıyor ve **sistem** (`MediaMetadataRetriever`) tarafından okunuyor; kaynakta olmayan alanlar uydurulmuyor |
+| `MediaStoreSaverDeviceTest` | **Aynı adlı iki kayıt** `X.mp3` / `X (1).mp3` olarak kaydediliyor, üzerine yazılmıyor, içerikler ayrı ayrı okunuyor, satırlar MediaStore sorgusunda görünüyor |
+| `ConversionPipelineDeviceTest` | Gerçek `MediaExtractor`/`MediaCodec` (WAV) → gerçek LAME → ID3: çıktı çalınabilir, süre okunuyor; MP3 kaynağı yeniden kodlanmıyor; bozuk dosya açık hata veriyor |
+| `TempFileGuardDeviceTest` | Yalnızca `cache/imports` altındaki kopyalar siliniyor, kullanıcı dosyası korunuyor; açılış temizliği eski kopyaları siliyor, kuyrukta referanslı olanı koruyor |
+
+> Bu testler bu depoda **henüz çalıştırılmadı** (geliştirme ortamında cihaz yok). Sonuçlar PR #2
+> yorumlarında "doğrulanmadı" olarak işaretlenmiştir; cihazda çalıştırıldıktan sonra güncellenir.
+
+### APK güncelleme uyumluluğu (her sürümde)
+
+| Kural | Nasıl sağlanıyor |
+| --- | --- |
+| `applicationId` sabit | `app/build.gradle.kts` içinde `com.ozzkkk.mp3topluindirici`; CI APK'dan okuyup karşılaştırır |
+| Aynı imzalama anahtarı | CI, `~/.android/debug.keystore` dosyasını `actions/cache` ile saklar (yeni çalıştırmada yeni anahtar üretilmez) |
+| İmza doğrulaması | CI, APK'nın imzalayan sertifikasının SHA-256 değerini `.github/signing/debug-cert-sha256.txt` ile karşılaştırır; farklıysa derleme **başarısız** olur |
+| `versionCode` artırılır | CI, APK'nın `versionCode`'unu hem kaynakla hem `main` dalındaki değerle karşılaştırır (`main`'den büyük olmalı) |
+| Kaldırmadan üstüne kurulum | Cihazda doğrulanır: `adb install -r app-debug.apk` |
+
+**Önemli:** İmza anahtarı önbelleği temizlenirse (ör. 7 gün hareketsizlik) yeni anahtar üretilir ve
+`debug-cert-sha256.txt` kontrolü derlemeyi durdurur. Bu durumda ya önbellek korunmalı ya da kullanıcıya
+**bir kerelik uygulamayı kaldırması** gerektiği bildirilmelidir. Sessizce yeni anahtar kullanılmaz.
+
 ## Yol haritası
 
 - [x] 1. Aşama: Proje altyapısı, Türkçe arayüz, menüler, mimari, CI
