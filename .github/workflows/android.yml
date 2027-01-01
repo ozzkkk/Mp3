@@ -192,30 +192,39 @@ jobs:
 
       - name: APK kimliği, sürümü ve imzasını doğrula
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          # Not: `set -o errexit` bilerek kullanılmaz; her kontrol kendi hata mesajını
+          # (::error) üretir. Böylece bir doğrulama başarısız olduğunda nedeni kaybolmaz.
+
           APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
           if [ -z "$APK" ]; then
             echo "::error title=APK::APK dosyası bulunamadı."
             exit 1
           fi
+          echo "APK: $APK"
           BUILD_TOOLS=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -n 1)
+          echo "Build tools: $BUILD_TOOLS"
 
           # 1) applicationId sabit mi?
           EXPECTED_ID="com.ozzkkk.mp3topluindirici"
           BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$APK")
-          PACKAGE=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$BADGING")
+          PACKAGE=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)
           APK_VERSION_CODE=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<< "$BADGING" | head -n 1)
           APK_VERSION_NAME=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)
           echo "APK paketi: $PACKAGE · versionCode: $APK_VERSION_CODE · versionName: $APK_VERSION_NAME"
           if [ "$PACKAGE" != "$EXPECTED_ID" ]; then
-            echo "::error title=Paket kimliği::Beklenen $EXPECTED_ID, bulunan $PACKAGE. applicationId değişmemeli."
+            echo "::error title=Paket kimliği::Beklenen $EXPECTED_ID, bulunan '$PACKAGE'. applicationId değişmemeli (yoksa APK üstüne kurulamaz)."
             exit 1
           fi
           echo "::notice title=Paket kimliği::applicationId sabit ($PACKAGE)."
 
-          # 2) versionCode kaynakla tutarlı mı (ve sürüm adı boş değil mi)?
-          SOURCE_VERSION_CODE=$(grep -E '^\s*versionCode = [0-9]+' app/build.gradle.kts | head -n 1 | tr -dc '0-9')
-          if [ -z "$SOURCE_VERSION_CODE" ] || [ "$APK_VERSION_CODE" != "$SOURCE_VERSION_CODE" ]; then
+          # 2) versionCode kaynakla tutarlı mı, versionName dolu mu?
+          SOURCE_VERSION_CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*[0-9]+' app/build.gradle.kts | head -n 1 | tr -dc '0-9')
+          if [ -z "$SOURCE_VERSION_CODE" ]; then
+            echo "::error title=Sürüm::app/build.gradle.kts içinde versionCode okunamadı."
+            exit 1
+          fi
+          if [ "$APK_VERSION_CODE" != "$SOURCE_VERSION_CODE" ]; then
             echo "::error title=Sürüm::APK versionCode ($APK_VERSION_CODE) build.gradle.kts ($SOURCE_VERSION_CODE) ile uyuşmuyor."
             exit 1
           fi
@@ -227,45 +236,52 @@ jobs:
 
           # 3) versionCode `main` dalındakinden büyük olmalı (üstüne kurulum için artırılmalı).
           if git fetch --depth=1 origin main >/dev/null 2>&1; then
-            MAIN_VERSION_CODE=$(git show origin/main:app/build.gradle.kts 2>/dev/null | grep -E '^\s*versionCode = [0-9]+' | head -n 1 | tr -dc '0-9')
+            MAIN_VERSION_CODE=$(git show origin/main:app/build.gradle.kts 2>/dev/null | grep -E '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*[0-9]+' | head -n 1 | tr -dc '0-9')
             if [ -n "$MAIN_VERSION_CODE" ]; then
               echo "main versionCode: $MAIN_VERSION_CODE · bu derleme: $SOURCE_VERSION_CODE"
               if [ "$SOURCE_VERSION_CODE" -le "$MAIN_VERSION_CODE" ]; then
-                echo "::error title=Sürüm::versionCode artırılmalı ($MAIN_VERSION_CODE → daha büyük olmalı)."
+                echo "::error title=Sürüm::versionCode artırılmalı ($MAIN_VERSION_CODE değerinden büyük olmalı)."
                 exit 1
               fi
+              echo "::notice title=Sürüm artışı::versionCode main dalındakinden büyük ($MAIN_VERSION_CODE → $SOURCE_VERSION_CODE)."
+            else
+              echo "::warning title=Sürüm::main dalında versionCode okunamadı; karşılaştırma atlandı."
             fi
           else
             echo "::warning title=Sürüm::main dalına erişilemedi; versionCode karşılaştırması atlandı."
           fi
 
           # 4) İmza: APK gerçekten imzalı mı ve hangi sertifikayla?
+          CERT_SHA256=""
           if [ -x "$BUILD_TOOLS/apksigner" ]; then
-            SIGNER_INFO=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK")
-          else
-            SIGNER_INFO=$(jarsigner -verify -verbose -certs "$APK" 2>/dev/null | grep -E 'CN=|SHA-256' || true)
+            SIGNER_INFO=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" 2>&1)
+            CERT_SHA256=$(sed -n 's/.*certificate SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '[:space:]')
+            if [ -z "$CERT_SHA256" ]; then
+              # apksigner biçimi sürümden sürüme değişebilir: genel "SHA-256 digest" satırına düş.
+              CERT_SHA256=$(sed -n 's/.*SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '[:space:]')
+            fi
           fi
-          CERT_SHA256=$(sed -n 's/.*SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '')
           if [ -z "$CERT_SHA256" ]; then
             echo "::error title=İmza::APK imza bilgisi okunamadı; üstüne kurulum garantisi yok."
+            echo "$SIGNER_INFO" | head -n 20
             exit 1
           fi
-          echo "İmzalayan sertifika SHA-256: $CERT_SHA256"
 
           EXPECTED_FILE=".github/signing/debug-cert-sha256.txt"
           if [ -f "$EXPECTED_FILE" ]; then
-            EXPECTED_SHA=$(grep -vE '^\s*(#|$)' "$EXPECTED_FILE" | head -n 1 | tr -d '[:space:]')
+            # Yorumlar (ve olası boşluklar) ayıklanır; grep/sed hata kodu betiği durdurmamalı.
+            EXPECTED_SHA=$(sed -e 's/#.*//' "$EXPECTED_FILE" | tr -d '[:space:]' | head -c 64)
           else
             EXPECTED_SHA=""
           fi
           if [ -n "$EXPECTED_SHA" ]; then
-            if [ "$EXPECTED_SHA" != "$CERT_SHA256" ]; then
-              echo "::error title=İmza sürekliliği::İmzalayan sertifika beklenenden farklı. Yeni APK eskisinin üzerine kurulamaz. Beklenen: $EXPECTED_SHA · bulunan: $CERT_SHA256. Önbelleği (android-debug-keystore-v1) koruyun veya kullanıcıya bir kerelik kaldırma gerektiğini bildirin."
+            if [ "$(tr 'A-F' 'a-f' <<< "$EXPECTED_SHA")" != "$(tr 'A-F' 'a-f' <<< "$CERT_SHA256")" ]; then
+              echo "::error title=İmza sürekliliği::İmzalayan sertifika beklenenden farklı; yeni APK eskisinin üzerine kurulamaz. Beklenen: $EXPECTED_SHA · bulunan: $CERT_SHA256"
               exit 1
             fi
-            echo "::notice title=İmza sürekliliği::Sertifika beklenen değerle aynı; üstüne kurulum uyumlu."
+            echo "::notice title=İmza sürekliliği::Sertifika beklenen parmak iziyle aynı; üstüne kurulum uyumlu."
           else
-            echo "::warning title=İmza sürekliliği::Beklenen sertifika parmak izi tanımlı değil. Bu değeri $EXPECTED_FILE dosyasına ekleyin: $CERT_SHA256"
+            echo "::warning title=İmza sürekliliği::Beklenen parmak izi tanımlı değil (ilk çalıştırma). Şu değeri $EXPECTED_FILE dosyasına ekleyin: $CERT_SHA256"
           fi
           echo "::notice title=İmza::Sertifika SHA-256: $CERT_SHA256"
 
