@@ -41,6 +41,32 @@ jobs:
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       # MP3 kodlayıcı (LAME 3.100) native kaynaktan derlenir: NDK + CMake gerekir.
+      # GEÇİCİ TEŞHİS: eski artifact'ların imza sertifikalarını karşılaştırır (issue #4, madde 1).
+      - name: (geçici) Eski APK'ların imzalarını karşılaştır
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -n 1)
+          for entry in "18395195285:7-asama-e4d49ce" "18396308747:a33ac71" "18397239061:827f827"; do
+            id="${entry%%:*}"
+            label="${entry##*:}"
+            dir="/tmp/apk-$id"
+            mkdir -p "$dir"
+            if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/$id.zip" 2>/dev/null; then
+              echo "::warning title=Eski APK::$label ($id) indirilemedi."
+              continue
+            fi
+            unzip -q -o "/tmp/$id.zip" -d "$dir" >/dev/null 2>&1 || true
+            apk=$(find "$dir" -maxdepth 2 -name '*.apk' | head -n 1)
+            if [ -z "$apk" ]; then
+              echo "::warning title=Eski APK::$label ($id) arşivinde APK yok."
+              continue
+            fi
+            digest=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk" 2>&1 | sed -n 's/.*certificate SHA-256 digest: *//p' | head -n 1)
+            echo "::notice title=Eski APK imzası::$label (artifact $id) → SHA-256: ${digest:-okunamadı}"
+          done
+
       - name: NDK ve CMake kur (LAME/JNI derlemesi)
         run: |
           set -euo pipefail
