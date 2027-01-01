@@ -236,10 +236,52 @@ eksik/bozuk dosya hataları, aynı işlemin iki kez çalıştırılmaması, çok
 > Not: Depoda emülatör/gerçek cihaz yok; `adb logcat` çökme kaydı CI'da toplanamaz. Cihaz kontrolü
 > için: `adb logcat -b crash -s AndroidRuntime` ve `adb shell dumpsys jobscheduler | grep -i mp3`.
 
+## 3. Aşama (devam): Gerçek ses indirme motoru
+
+### Desteklenen kaynaklar
+
+| Kaynak | Destek | Not |
+| --- | --- | --- |
+| Doğrudan `http(s)://.../dosya.mp3` (m4a, wav, ogg) | ✅ gerçek indirme | Yalnızca kullanıcının indirme hakkına sahip olduğu dosyalar eklenmelidir. |
+| Cihazdaki yerel ses dosyası (`file://`) | ✅ yerel işlem | Ağdan indirme yapılmaz, dosya doğrulanır. |
+| YouTube ses indirmesi | ❌ | Liste okuma korunur; ses indirme izni hiçbir zaman doğrulanmaz, kısıt/DRM aşımı yapılmaz. |
+
+### İndirme hattı
+
+1. **İzin + URL doğrulama** — `ValidateDirectAudioUrlUseCase`: `http`/`https`, YouTube dışı adres,
+   uzantı `mp3`/`m4a`/`wav`/`ogg`.
+2. **Akış indirme** — `HttpAudioDownloader`: 64 KB tamponla **doğrudan diske** yazım (bellek kullanımı
+   sabit), `Range` başlığıyla **kaldığı yerden devam**, gerçek `Content-Length` üzerinden ilerleme.
+   408/429/5xx ve giriş-çıkış hataları **yeniden denenebilir**, 4xx kalıcıdır.
+3. **İçerik doğrulama** — indirilen dosyanın ilk baytları (`ID3`, `ftyp`, `RIFF/WAVE`, `OggS`)
+   kontrol edilir; ses olmayan içerik kaydedilmez.
+4. **MediaStore kaydı** — `MediaStoreAudioSaver`: Android 10+ `RELATIVE_PATH` + `IS_PENDING` ile
+   `Music/Mp3 Toplu İndirici` klasörüne yazar (izin gerekmez); Android 8–9'da
+   `WRITE_EXTERNAL_STORAGE` (yalnızca `maxSdkVersion=28`) ile aynı klasöre yazıp medya taraması yapar.
+5. **Kuyruk bağlantısı** — durum/ilerleme Room'a yazılır; geçici hatalarda işlem `WAITING` +
+   `retryCount` artırılarak WorkManager'ın geri çekilmesiyle (lineer 10 sn) otomatik yeniden denenir,
+   `DEFAULT_MAX_ATTEMPTS` aşılırsa `FAILED` olur. Aynı anda **tek indirme** çalışır (`Mutex`).
+
+### Arayüz
+
+YouTube liste bağlantısı ekranına "**Doğrudan ses bağlantısı (mp3, m4a, wav, ogg)**" alanı eklendi;
+bağlantı doğrulandıktan sonra kuyruğa eklenir ve indirme hemen başlar. Kuyruk ekranındaki
+Başlat / Duraklat / Devam et kontrolleri ve gerçek yüzde göstergesi aynen kullanılır.
+
+### Test kapsamı (JVM)
+
+| Test | Kapsam |
+| --- | --- |
+| `HttpAudioDownloaderTest` | Yerel HTTP sunucusuyla gerçek indirme, ilerleme adımları, 5xx (yeniden denenebilir) / 4xx (kalıcı) ve `Range` ile devam |
+| `DirectAudioDownloadTaskExecutorTest` | İndirme → içerik doğrulama → kayıt akışı, YouTube/yanlış uzantı reddi, geçici hata işaretleme, geçici dosya temizliği |
+| `AudioFileFormatTest` | MP3/M4A/WAV/OGG biçim tanıma (uzantı, `Content-Type`, ilk baytlar) ve URL doğrulama |
+| `QueueRetryTest` | Yeniden deneme, deneme sınırı, sıralı yürütme (aynı anda tek iş) |
+
 ## Yol haritası
 
 - [x] 1. Aşama: Proje altyapısı, Türkçe arayüz, menüler, mimari, CI
 - [x] 2. Aşama: YouTube Data API liste okuma, parça seçimi, Room kuyruğu, WorkManager altyapısı
 - [x] 3. Aşama: Kuyruk işlem motoru (planlama, ilerleme, duraklat/devam, hata mesajları)
-- [ ] 4. Aşama: İzinli kaynaklar için gerçek indirme/dönüştürme ve ilerleme takibi
+- [x] 3. Aşama (devam): İzinli kaynaklar için gerçek ses indirme, MediaStore kaydı, otomatik yeniden deneme
+- [ ] 4. Aşama: Dönüştürme/etiketleme ve gelişmiş kuyruk yönetimi
 - [ ] 5. Aşama: Yerel ses dosyaları ve temel ses düzenleme

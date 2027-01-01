@@ -9,6 +9,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Ağ durumunu okuyarak bağlantı yokken kullanıcıya anlaşılır hata göstermek için. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!--
+        Android 8–9 (API 26–28) sürümlerinde indirilen sesi Müzik klasörüne kaydetmek için gerekir.
+        Android 10+ sürümlerinde MediaStore RELATIVE_PATH kullanıldığı için izin istenmez.
+    -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <application
         android:name=".Mp3Application"

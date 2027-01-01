@@ -33,6 +33,7 @@ class QueueWorker(
             is QueueRunOutcome.Skipped -> Result.success(
                 workDataOf(KEY_ITEM_ID to outcome.itemId, KEY_SKIPPED to outcome.reason),
             )
+            is QueueRunOutcome.RetryScheduled -> Result.retry()
             is QueueRunOutcome.NotFound -> Result.failure(
                 workDataOf(KEY_ERROR to "Kuyruk işlemi bulunamadı."),
             )

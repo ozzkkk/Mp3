@@ -1,6 +1,7 @@
 package com.ozzkkk.mp3topluindirici.work
 
 import com.ozzkkk.mp3topluindirici.domain.model.QueueItem
+import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourceKind
 import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
 import kotlinx.coroutines.yield
 import java.io.File
@@ -20,6 +21,8 @@ enum class QueueErrorReason {
 class QueueTaskException(
     val reason: QueueErrorReason,
     val userMessage: String,
+    /** Ağ kesintisi gibi geçici hatalarda `true`: işlem otomatik olarak yeniden denenir. */
+    val retryable: Boolean = false,
     cause: Throwable? = null,
 ) : Exception(userMessage, cause)
 
@@ -150,5 +153,29 @@ class LocalAudioQueueTaskExecutor(
 
     private companion object {
         const val DEFAULT_CHUNK_SIZE = 64 * 1024
+    }
+}
+
+/**
+ * Kaynak türüne göre doğru yürütücüyü seçer:
+ * yerel dosya → [LocalAudioQueueTaskExecutor], izinli doğrudan ses → [DirectAudioDownloadTaskExecutor],
+ * YouTube → hiç çalıştırılmaz (izin reddi).
+ */
+class RoutingQueueTaskExecutor(
+    private val localExecutor: QueueTaskExecutor,
+    private val directDownloadExecutor: QueueTaskExecutor,
+    private val permissionPolicy: AudioSourcePermissionPolicy,
+) : QueueTaskExecutor {
+
+    override suspend fun execute(item: QueueItem, onProgress: suspend (Int) -> Unit) {
+        when (permissionPolicy.kindOf(item.kind, item.sourceUrl)) {
+            AudioSourceKind.LOCAL_FILE -> localExecutor.execute(item, onProgress)
+            AudioSourceKind.PERMITTED_DIRECT -> directDownloadExecutor.execute(item, onProgress)
+            AudioSourceKind.YOUTUBE -> throw QueueTaskException(
+                reason = QueueErrorReason.PERMISSION_DENIED,
+                userMessage = permissionPolicy.blockedReason(item),
+                retryable = false,
+            )
+        }
     }
 }

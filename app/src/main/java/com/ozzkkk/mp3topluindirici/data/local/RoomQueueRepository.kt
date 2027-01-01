@@ -103,6 +103,11 @@ class RoomQueueRepository(
         }
     }
 
+    override suspend fun markRetryScheduled(id: String, errorMessage: String) =
+        withContext(Dispatchers.IO) {
+            dao.markRetryScheduled(id, errorMessage, System.currentTimeMillis())
+        }
+
     override suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         dao.delete(id)
     }

@@ -45,6 +45,10 @@ interface QueueRepository {
         errorMessage: String? = null,
     )
     suspend fun retry(id: String)
+
+    /** Geçici hatadan (ağ kesintisi vb.) sonra işlemi bekleme durumuna alır ve deneme sayacını artırır. */
+    suspend fun markRetryScheduled(id: String, errorMessage: String)
+
     suspend fun delete(id: String)
 }
 
@@ -164,6 +168,23 @@ class InMemoryQueueRepository : QueueRepository {
                     )
                 } else {
                     it
+                }
+            }
+        }
+    }
+
+    override suspend fun markRetryScheduled(id: String, errorMessage: String) {
+        items.update { current ->
+            current.map { item ->
+                if (item.id == id) {
+                    item.copy(
+                        status = QueueItemStatus.WAITING,
+                        errorMessage = errorMessage,
+                        retryCount = item.retryCount + 1,
+                        updatedAtMillis = System.currentTimeMillis(),
+                    )
+                } else {
+                    item
                 }
             }
         }

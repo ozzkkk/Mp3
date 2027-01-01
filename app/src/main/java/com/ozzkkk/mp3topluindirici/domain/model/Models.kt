@@ -10,7 +10,18 @@ data class PlaylistLink(
 )
 
 /** Kuyrukta bekleyen bir işlemin türü. */
-enum class QueueItemKind { PLAYLIST, LOCAL_CONVERSION, AUDIO_EDIT }
+enum class QueueItemKind {
+    /** YouTube listesi bağlantısı (yalnızca liste okuma; ses indirme desteklenmez). */
+    PLAYLIST,
+
+    /** İzinli doğrudan ses dosyası bağlantısı (HTTP/HTTPS). */
+    DIRECT_AUDIO,
+
+    /** Cihazdaki yerel ses dosyası üzerinde işlem. */
+    LOCAL_CONVERSION,
+
+    AUDIO_EDIT,
+}
 
 /** Kuyruk işleminin durumu; kuyruk motoru bu durumları günceller. */
 enum class QueueItemStatus {

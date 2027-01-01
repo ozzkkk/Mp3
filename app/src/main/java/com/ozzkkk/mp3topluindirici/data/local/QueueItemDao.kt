@@ -55,6 +55,12 @@ interface QueueItemDao {
     )
     suspend fun claimForRun(id: String, updatedAtMillis: Long): Int
 
+    @Query(
+        "UPDATE queue_items SET status = 'WAITING', errorMessage = :errorMessage, " +
+            "retryCount = retryCount + 1, updatedAtMillis = :updatedAtMillis WHERE id = :id",
+    )
+    suspend fun markRetryScheduled(id: String, errorMessage: String, updatedAtMillis: Long)
+
     @Query("DELETE FROM queue_items WHERE id = :id")
     suspend fun delete(id: String)
 }

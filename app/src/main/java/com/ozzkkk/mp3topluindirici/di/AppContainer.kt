@@ -12,6 +12,10 @@ import com.ozzkkk.mp3topluindirici.data.local.InMemoryLastPlaylistStore
 import com.ozzkkk.mp3topluindirici.data.local.LastPlaylistStore
 import com.ozzkkk.mp3topluindirici.data.local.Mp3Database
 import com.ozzkkk.mp3topluindirici.data.local.playlistDataStore
+import com.ozzkkk.mp3topluindirici.data.download.AudioDownloader
+import com.ozzkkk.mp3topluindirici.data.download.AudioFileSaver
+import com.ozzkkk.mp3topluindirici.data.download.HttpAudioDownloader
+import com.ozzkkk.mp3topluindirici.data.download.MediaStoreAudioSaver
 import com.ozzkkk.mp3topluindirici.data.local.RoomQueueRepository
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.HttpYouTubeApiService
 import com.ozzkkk.mp3topluindirici.data.remote.youtube.YouTubeDataApiRepository
@@ -30,7 +34,11 @@ import com.ozzkkk.mp3topluindirici.data.repository.StubDownloadsRepository
 import com.ozzkkk.mp3topluindirici.data.repository.StubLocalAudioRepository
 import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
+import com.ozzkkk.mp3topluindirici.work.CacheDownloadTempFileProvider
+import com.ozzkkk.mp3topluindirici.work.DirectAudioDownloadTaskExecutor
+import com.ozzkkk.mp3topluindirici.work.DownloadTempFileProvider
 import com.ozzkkk.mp3topluindirici.work.LocalAudioQueueTaskExecutor
+import com.ozzkkk.mp3topluindirici.work.RoutingQueueTaskExecutor
 import com.ozzkkk.mp3topluindirici.work.QueueEngine
 import com.ozzkkk.mp3topluindirici.work.QueueItemRunner
 import com.ozzkkk.mp3topluindirici.work.QueueTaskExecutor
@@ -39,6 +47,7 @@ import com.ozzkkk.mp3topluindirici.work.WorkManagerQueueScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
 
 /** Uygulama genelinde bağımlılıkların tek giriş noktası (elle bağımlılık enjeksiyonu). */
 interface AppContainer {
@@ -53,6 +62,8 @@ interface AppContainer {
     val lastPlaylistStore: LastPlaylistStore
     val permissionPolicy: AudioSourcePermissionPolicy
     val queueTaskExecutor: QueueTaskExecutor
+    val audioDownloader: AudioDownloader
+    val audioFileSaver: AudioFileSaver
     val queueWorkScheduler: QueueWorkScheduler
     val queueItemRunner: QueueItemRunner
     val queueEngine: QueueEngine
@@ -103,9 +114,35 @@ class DefaultAppContainer(
 
     override val permissionPolicy = AudioSourcePermissionPolicy()
 
-    /** Gerçek yürütücü: yalnızca indirme izni doğrulanmış yerel ses dosyalarını işler. */
+    override val audioDownloader: AudioDownloader by lazy { HttpAudioDownloader() }
+
+    override val audioFileSaver: AudioFileSaver by lazy {
+        MediaStoreAudioSaver(requireNotNull(context))
+    }
+
+    /** Geçici dosyalar (indirme tamponu) uygulama önbelleğinde tutulur. */
+    private val downloadTempFiles: DownloadTempFileProvider by lazy {
+        CacheDownloadTempFileProvider(requireNotNull(context))
+    }
+
+    /** Kuyruk işlemleri sırayla çalışsın diye tek bir kilit tüm çalışanlarca paylaşılır. */
+    private val queueGate = Mutex()
+
+    /**
+     * Gerçek yürütücü: yerel dosyaları okur, izinli doğrudan ses bağlantılarını indirir,
+     * YouTube kaynaklarını hiç çalıştırmaz (izin politikası reddeder).
+     */
     override val queueTaskExecutor: QueueTaskExecutor by lazy {
-        LocalAudioQueueTaskExecutor(permissionPolicy)
+        RoutingQueueTaskExecutor(
+            localExecutor = LocalAudioQueueTaskExecutor(permissionPolicy),
+            directDownloadExecutor = DirectAudioDownloadTaskExecutor(
+                permissionPolicy = permissionPolicy,
+                downloader = audioDownloader,
+                saver = audioFileSaver,
+                tempFiles = downloadTempFiles,
+            ),
+            permissionPolicy = permissionPolicy,
+        )
     }
 
     override val queueWorkScheduler: QueueWorkScheduler by lazy {
@@ -113,7 +150,7 @@ class DefaultAppContainer(
     }
 
     override val queueItemRunner: QueueItemRunner by lazy {
-        QueueItemRunner(queueRepository, queueTaskExecutor)
+        QueueItemRunner(queueRepository, queueTaskExecutor, executionGate = queueGate)
     }
 
     override val queueEngine: QueueEngine by lazy {
