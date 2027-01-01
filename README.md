@@ -494,21 +494,24 @@ CI'da emülatör yok; cihaz testleri **elle** çalıştırılır. Tüm doğrulam
 
 ### APK güncelleme uyumluluğu (her sürümde)
 
+Android, bir uygulamanın güncellenebilmesi için yeni APK'nın **aynı sertifikayla** imzalanmasını
+zorunlu tutar. Bu yüzden tek ve kalıcı bir yükleme anahtarı kullanılır; anahtar depoda tutulmaz.
+
 | Kural | Nasıl sağlanıyor |
 | --- | --- |
-| `applicationId` sabit | `app/build.gradle.kts` içinde `com.ozzkkk.mp3topluindirici`; CI APK'dan okuyup karşılaştırır |
-| Aynı imzalama anahtarı | CI, `.signing/debug.keystore` dosyasını `actions/cache` ile çalıştırmalar arasında taşır ve `MP3_DEBUG_KEYSTORE` ile derlemeye verir; anahtar yalnızca hiç yoksa bir kez üretilir (bu durumda uyarı verilir) |
-| İmza doğrulaması | CI, APK'nın imzalayan sertifikasının SHA-256 değerini `.github/signing/debug-cert-sha256.txt` ile karşılaştırır; farklıysa derleme **başarısız** olur |
-| `versionCode` artırılır | CI, APK'nın `versionCode`'unu hem kaynakla hem `main` dalındaki değerle karşılaştırır (`main`'den büyük olmalı) |
-| Kaldırmadan üstüne kurulum | Cihazda doğrulanır: `adb install -r app-debug.apk` |
+| `applicationId` sabit | `com.ozzkkk.mp3topluindirici`; CI APK'dan okuyup karşılaştırır, farklıysa **başarısız** |
+| Aynı imzalama anahtarı | GitHub Secret `ANDROID_KEYSTORE_BASE64`'ten çözülen anahtar depoya `MP3_KEYSTORE_PATH` ile verilir. Secret yoksa CI **başarısız** olur; geçici/otomatik üretilen anahtar kullanılmaz |
+| İmza doğrulaması (zorunlu) | APK'nın sertifika SHA-256'sı `ANDROID_CERT_SHA256` secret'ı veya `.github/signing/expected-cert-sha256.txt` ile karşılaştırılır; farklıysa/ tanımsızsa **başarısız** |
+| `versionCode` artırılır | `versionCode`, kaynakla ve `main` dalındaki değerle karşılaştırılır; `main`'den büyük değilse **başarısız** |
+| Kaldırmadan üstüne kurulum | Cihazda doğrulanır: `adb install -r app-debug.apk` (veriler korunur) |
 
-Yerel derlemelerde `MP3_DEBUG_KEYSTORE` tanımlı değildir; Gradle kendi debug anahtarını kullanır.
-Bu yüzden **yerel APK ile CI APK'sı arasında** imza farkı olur: cihazda güncelleme testi için aynı
-kaynaktan (CI ya da hep yerel) gelen APK'lar kullanılmalıdır.
+Kurulum adımları: [`.github/signing/README.md`](.github/signing/README.md) — anahtar kendi
+bilgisayarınızda üretilir, base64 olarak secret'a eklenir, parmak izi sabitlenir. Anahtar veya parola
+sohbete/depoya yazılmaz.
 
-**Önemli:** İmza anahtarı önbelleği temizlenirse (ör. 7 gün hareketsizlik) yeni anahtar üretilir ve
-`debug-cert-sha256.txt` kontrolü derlemeyi durdurur. Bu durumda ya önbellek korunmalı ya da kullanıcıya
-**bir kerelik uygulamayı kaldırması** gerektiği bildirilmelidir. Sessizce yeni anahtar kullanılmaz.
+Yerel derlemelerde bu secret yoktur; Gradle yerel debug anahtarını kullanır. Bu yüzden **yerel APK ile
+CI APK'sı arasında** imza farkı olur: cihazda güncelleme testi hep aynı kaynaktan gelen APK'larla
+yapılmalıdır.
 
 ## Yol haritası
 

@@ -71,24 +71,39 @@ android {
     }
 
     /**
-     * İmza sürekliliği: APK'ların mevcut kurulumun **üzerine** kurulabilmesi için hep aynı anahtarla
-     * imzalanması gerekir. AGP'nin varsayılan debug anahtarı her yeni makinede/CI çalıştırmasında
-     * yeniden üretildiği için anahtar yolu dışarıdan verilebilir hale getirildi:
+     * İmza sürekliliği: APK'ların mevcut kurulumun **üzerine** kurulabilmesi için bütün sürümlerin
+     * aynı anahtarla imzalanması gerekir. Anahtar depoda tutulmaz; derlemeye ortam değişkenleriyle
+     * verilir (CI'da GitHub Secret'larından):
      *
-     *   MP3_DEBUG_KEYSTORE=/yol/debug.keystore ./gradlew assembleDebug
+     *   MP3_KEYSTORE_PATH=/yol/yukleme.jks
+     *   MP3_KEYSTORE_PASSWORD=…
+     *   MP3_KEY_ALIAS=…
+     *   MP3_KEY_PASSWORD=…
      *
-     * Değişken tanımlı değilse (yerel geliştirme) davranış değişmez: AGP kendi debug anahtarını kullanır.
+     * Değişken tanımlı değilse (yerel geliştirme) davranış değişmez: AGP kendi debug anahtarını
+     * kullanır. CI'da anahtar zorunludur; eksikse derleme, imza doğrulama adımında bilinçli olarak
+     * başarısız olur (sessizce yeni anahtar üretilip dağıtılmaz).
      */
     signingConfigs {
         getByName("debug") {
-            val customKeystorePath = System.getenv("MP3_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }
-            val customKeystore = customKeystorePath?.let { File(it) }
-            if (customKeystore != null && customKeystore.isFile) {
-                storeFile = customKeystore
-                storePassword = System.getenv("MP3_DEBUG_KEYSTORE_PASSWORD") ?: "android"
-                keyAlias = System.getenv("MP3_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
-                keyPassword = System.getenv("MP3_DEBUG_KEY_PASSWORD") ?: "android"
-                logger.lifecycle("İmza anahtarı: MP3_DEBUG_KEYSTORE (${customKeystore.absolutePath})")
+            val keystorePath = sequenceOf(
+                System.getenv("MP3_KEYSTORE_PATH"),
+                // Geriye dönük uyumluluk (önceki CI anahtar değişkeni).
+                System.getenv("MP3_DEBUG_KEYSTORE"),
+            ).mapNotNull { it?.takeIf(String::isNotBlank) }.firstOrNull()
+            val keystoreFile = keystorePath?.let { File(it) }
+            if (keystoreFile != null && keystoreFile.isFile) {
+                storeFile = keystoreFile
+                storePassword = System.getenv("MP3_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("MP3_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("MP3_KEY_PASSWORD") ?: "android"
+                // Anahtarın kendisi loglanmaz; yalnızca yol ve parmak izi sonradan CI'da doğrulanır.
+                logger.lifecycle("İmza anahtarı: $keystorePath")
+            } else if (!System.getenv("CI").isNullOrBlank()) {
+                logger.lifecycle(
+                    "İmza anahtarı: tanımlı değil. CI'da ANDROID_KEYSTORE_BASE64 secret'ı zorunludur; " +
+                        "bu derleme AGP'nin geçici debug anahtarıyla imzalanır ve dağıtılmamalıdır.",
+                )
             }
         }
     }

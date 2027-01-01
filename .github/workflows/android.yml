@@ -51,37 +51,35 @@ jobs:
 
       # İmza sürekliliği: aynı anahtar deposu kullanılmazsa yeni APK eskisinin üzerine kurulamaz
       # (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Anahtar deposu önbellekte tutulur ve parmak izi doğrulanır.
-      # İmza sürekliliği: APK'ların öncekinin üzerine kurulabilmesi için aynı anahtar gerekir.
-      # Anahtar, depo çalışma alanında bilinen bir yolda tutulur ve çalıştırmalar arasında taşınır.
-      - name: Debug imza anahtarını geri yükle
-        id: keystore-restore
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ github.workspace }}/.signing/debug.keystore
-          key: android-debug-keystore-${{ github.run_id }}
-          restore-keys: |
-            android-debug-keystore-
-
-      - name: İmza anahtarı yoksa üret (yalnızca ilk çalıştırma)
+      # İmza sürekliliği: bütün CI APK'ları aynı anahtarla imzalanmalı ki öncekinin üzerine kurulabilsin.
+      # Anahtar depoda tutulmaz; GitHub Secret'ından (base64) çözülür. Önbelleğe/geçici anahtara
+      # güvenilmez: anahtar yoksa derleme, aşağıdaki doğrulama adımında bilinçli olarak başarısız olur.
+      - name: İmza anahtarını secret'tan hazırla
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
-          KEYSTORE="$GITHUB_WORKSPACE/.signing/debug.keystore"
-          mkdir -p "$(dirname "$KEYSTORE")"
-          if [ -f "$KEYSTORE" ]; then
-            echo "::notice title=İmza anahtarı::Önbellekten geri yüklendi ($(stat -c%s "$KEYSTORE") bayt)."
-          else
-            # Not: bu anahtar yalnızca debug APK içindir; parolası herkese açık bilinen değerdir.
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE" \
-              -storetype PKCS12 \
-              -storepass android -keypass android \
-              -alias androiddebugkey \
-              -keyalg RSA -keysize 2048 -validity 10950 \
-              -dname "CN=Android Debug,O=Android,C=US" > /dev/null
-            echo "::warning title=İmza anahtarı::Önbellekte anahtar yoktu, yeni debug anahtarı üretildi. Bu APK, önceki çalıştırmaların APK'larının üzerine kurulamaz (imza farklı). Kullanıcıya bir kerelik kaldırıp yeniden kurma gerektiği bildirilmeli."
+          set -uo pipefail
+          KEYSTORE="$GITHUB_WORKSPACE/.signing/keystore.jks"
+          rm -f "$KEYSTORE"
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "keystore=missing" >> "$GITHUB_OUTPUT"
+            echo "::warning title=İmza anahtarı::ANDROID_KEYSTORE_BASE64 secret'ı tanımlı değil. Derleme AGP'nin geçici debug anahtarıyla imzalanacak ve imza doğrulama adımı başarısız olacak. Kurulum için .github/signing/README.md dosyasındaki adımları izleyin."
+            exit 0
           fi
-          FINGERPRINT=$(keytool -list -v -keystore "$KEYSTORE" -storepass android 2>/dev/null | sed -n 's/.*SHA256: *//p' | head -n 1)
-          echo "::notice title=İmza anahtarı parmak izi::SHA-256: $FINGERPRINT"
+          mkdir -p "$(dirname "$KEYSTORE")"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
+          if [ ! -s "$KEYSTORE" ]; then
+            echo "keystore=invalid" >> "$GITHUB_OUTPUT"
+            echo "::error title=İmza anahtarı::ANDROID_KEYSTORE_BASE64 çözülemedi (boş anahtar deposu)."
+            exit 1
+          fi
+          # Parola/alias secret'ları verilmemişse varsayılanlar kullanılır; parolalar loglanmaz.
+          echo "keystore=ready" >> "$GITHUB_OUTPUT"
+          echo "::notice title=İmza anahtarı::Secret'tan çözüldü ($(stat -c%s "$KEYSTORE") bayt). Parmak izi, derleme sonrası doğrulanacak."
 
       - name: Gradle wrapper iznini ayarla
         run: chmod +x gradlew
@@ -142,8 +140,11 @@ jobs:
       # Anahtar yalnızca BuildConfig üzerinden gelir: kaynak kodda, gradle.properties veya depoda tutulmaz.
       - name: Debug APK derle, birim testleri ve lint çalıştır
         env:
-          # Aynı imza anahtarı: çalıştırmalar arasında taşınan anahtar deposu (yukarıdaki adım).
-          MP3_DEBUG_KEYSTORE: ${{ github.workspace }}/.signing/debug.keystore
+          # Aynı imza anahtarı: secret'tan çözülen anahtar deposu (yukarıdaki adım).
+          MP3_KEYSTORE_PATH: ${{ github.workspace }}/.signing/keystore.jks
+          MP3_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MP3_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MP3_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           # Tanımlıysa gerçek bir MP3 bağlantısıyla uçtan uca indirme testi çalışır; yoksa test atlanır.
           MP3_TEST_URL: ${{ secrets.MP3_TEST_URL }}
@@ -221,10 +222,12 @@ jobs:
           exit "$LEAK"
 
       - name: APK kimliği, sürümü ve imzasını doğrula
+        env:
+          # Beklenen sertifika parmak izi: secret/variable varsa o, yoksa depodaki dosya kullanılır.
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
         run: |
           set -uo pipefail
-          # Not: `set -o errexit` bilerek kullanılmaz; her kontrol kendi hata mesajını
-          # (::error) üretir. Böylece bir doğrulama başarısız olduğunda nedeni kaybolmaz.
+          # Not: `set -o errexit` bilerek kullanılmaz; her kontrol kendi ::error mesajını üretir.
 
           APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
           if [ -z "$APK" ]; then
@@ -281,56 +284,40 @@ jobs:
             echo "::warning title=Sürüm::main dalına erişilemedi; versionCode karşılaştırması atlandı."
           fi
 
-          # 4) İmza: APK gerçekten imzalı mı ve hangi sertifikayla?
-          CERT_SHA256=""
-          if [ -x "$BUILD_TOOLS/apksigner" ]; then
-            SIGNER_INFO=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" 2>&1)
-            CERT_SHA256=$(sed -n 's/.*certificate SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '[:space:]')
-            if [ -z "$CERT_SHA256" ]; then
-              # apksigner biçimi sürümden sürüme değişebilir: genel "SHA-256 digest" satırına düş.
-              CERT_SHA256=$(sed -n 's/.*SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '[:space:]')
-            fi
-          fi
-          if [ -z "$CERT_SHA256" ]; then
-            echo "::error title=İmza::APK imza bilgisi okunamadı; üstüne kurulum garantisi yok."
-            echo "$SIGNER_INFO" | head -n 20
+          # 4) İmza anahtarı gerçekten secret'tan mı geldi?
+          if [ "${{ steps.signing.outputs.keystore }}" != "ready" ]; then
+            echo "::error title=İmza anahtarı::Sürekli imza anahtarı yok (ANDROID_KEYSTORE_BASE64). Bu APK geçici bir anahtarla imzalandı ve güncelleme olarak dağıtılamaz. Çözüm: .github/signing/README.md dosyasındaki secret kurulumunu yapın. Depoya anahtar eklemeyin, parolayı sohbete yazmayın."
             exit 1
           fi
 
-          EXPECTED_FILE=".github/signing/debug-cert-sha256.txt"
-          if [ -f "$EXPECTED_FILE" ]; then
-            # Yorumlar (ve olası boşluklar) ayıklanır; grep/sed hata kodu betiği durdurmamalı.
-            EXPECTED_SHA=$(sed -e 's/#.*//' "$EXPECTED_FILE" | tr -d '[:space:]' | head -c 64)
-          else
-            EXPECTED_SHA=""
+          # 5) APK'nın sertifikası beklenen parmak iziyle aynı mı? (zorunlu)
+          SIGNER_INFO=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" 2>&1)
+          CERT_SHA256=$(sed -n 's/.*certificate SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '[:space:]')
+          if [ -z "$CERT_SHA256" ]; then
+            CERT_SHA256=$(sed -n 's/.*SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '[:space:]')
           fi
-          if [ -n "$EXPECTED_SHA" ]; then
-            if [ "$(tr 'A-F' 'a-f' <<< "$EXPECTED_SHA")" != "$(tr 'A-F' 'a-f' <<< "$CERT_SHA256")" ]; then
-              echo "::error title=İmza sürekliliği::İmzalayan sertifika beklenenden farklı; yeni APK eskisinin üzerine kurulamaz. Beklenen: $EXPECTED_SHA · bulunan: $CERT_SHA256"
-              exit 1
-            fi
-            echo "::notice title=İmza sürekliliği::Sertifika beklenen parmak iziyle aynı; üstüne kurulum uyumlu."
-          else
-            echo "::warning title=İmza sürekliliği::Beklenen parmak izi tanımlı değil (ilk çalıştırma). Şu değeri $EXPECTED_FILE dosyasına ekleyin: $CERT_SHA256"
+          if [ -z "$CERT_SHA256" ]; then
+            echo "::error title=İmza::APK imza bilgisi okunamadı."
+            echo "$SIGNER_INFO" | head -n 20
+            exit 1
           fi
           echo "::notice title=İmza::Sertifika SHA-256: $CERT_SHA256"
 
-      - name: İmza anahtarının yerini ve parmak izini bildir
-        run: |
-          KEYSTORE="$GITHUB_WORKSPACE/.signing/debug.keystore"
-          echo "Önbellek isabeti: ${{ steps.keystore-restore.outputs.cache-hit }}"
-          if [ -f "$KEYSTORE" ]; then
-            echo "::notice title=Anahtar deposu::Yol: $KEYSTORE ($(stat -c%s "$KEYSTORE") bayt)"
-          else
-            echo "::warning title=Anahtar deposu::Beklenen konumda debug.keystore yok; imza anahtarı korunamıyor."
+          EXPECTED_SHA="${ANDROID_CERT_SHA256:-}"
+          EXPECTED_SOURCE="ANDROID_CERT_SHA256 secret/variable"
+          if [ -z "$EXPECTED_SHA" ] && [ -f .github/signing/expected-cert-sha256.txt ]; then
+            EXPECTED_SHA=$(sed -e 's/#.*//' .github/signing/expected-cert-sha256.txt | tr -d '[:space:]' | head -c 64)
+            EXPECTED_SOURCE=".github/signing/expected-cert-sha256.txt"
           fi
-
-      - name: Debug imza anahtarını yedekle
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/.signing/debug.keystore
-          key: android-debug-keystore-${{ github.run_id }}
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "::error title=İmza parmak izi::Beklenen sertifika tanımlı değil, güncelleme uyumluluğu kanıtlanamıyor. Bu APK'nın parmak izini ANDROID_CERT_SHA256 secret'ı olarak ekleyin (veya .github/signing/expected-cert-sha256.txt dosyasına yazın): $CERT_SHA256"
+            exit 1
+          fi
+          if [ "$(tr 'A-F' 'a-f' <<< "$EXPECTED_SHA")" != "$(tr 'A-F' 'a-f' <<< "$CERT_SHA256")" ]; then
+            echo "::error title=İmza sürekliliği::İmzalayan sertifika beklenenden farklı; bu APK öncekinin üzerine kurulamaz. Beklenen ($EXPECTED_SOURCE): $EXPECTED_SHA · bulunan: $CERT_SHA256"
+            exit 1
+          fi
+          echo "::notice title=İmza sürekliliği::Sertifika beklenen parmak iziyle aynı ($EXPECTED_SOURCE); üstüne kurulum uyumlu."
 
       - name: APK izinlerini doğrula
         run: |
