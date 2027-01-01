@@ -1,7 +1,11 @@
 name: Android CI
 
 on:
+  # Dalga itmeleri PR üzerinden derlenir; böylece aynı commit için iki paralel derleme
+  # (push + pull_request) oluşmaz. İki paralel derleme, imza anahtarı önbelleğini yarışa
+  # sokup farklı anahtarlarla imzalanmış APK'lar üretiyordu.
   push:
+    branches: [main]
   pull_request:
 
 concurrency:
@@ -47,11 +51,13 @@ jobs:
 
       # İmza sürekliliği: aynı anahtar deposu kullanılmazsa yeni APK eskisinin üzerine kurulamaz
       # (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Anahtar deposu önbellekte tutulur ve parmak izi doğrulanır.
-      - name: Debug imza anahtarını geri yükle/önbelleğe al
-        uses: actions/cache@v4
+      - name: Debug imza anahtarını geri yükle
+        uses: actions/cache/restore@v4
         with:
           path: ~/.android/debug.keystore
-          key: android-debug-keystore-v1
+          # Anahtar her çalıştırmada benzersizdir: aynı anahtarla eşzamanlı kaydetme çakışması
+          # olmaz, `restore-keys` her zaman en son kaydedileni getirir.
+          key: android-debug-keystore-${{ github.run_id }}
           restore-keys: |
             android-debug-keystore-
 
@@ -284,6 +290,13 @@ jobs:
             echo "::warning title=İmza sürekliliği::Beklenen parmak izi tanımlı değil (ilk çalıştırma). Şu değeri $EXPECTED_FILE dosyasına ekleyin: $CERT_SHA256"
           fi
           echo "::notice title=İmza::Sertifika SHA-256: $CERT_SHA256"
+
+      - name: Debug imza anahtarını yedekle
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-${{ github.run_id }}
 
       - name: APK izinlerini doğrula
         run: |

@@ -1,7 +1,13 @@
 # CI'da APK'yı imzalayan sertifikanın SHA-256 parmak izi.
 #
 # Neden gerekli: aynı anahtarla imzalanmayan APK, mevcut kurulumun üzerine kurulamaz
-# (INSTALL_FAILED_UPDATE_INCOMPATIBLE). CI, anahtar deposunu önbellekte tutar ve bu değeri
-# doğrular. Değer boşsa ilk çalıştırma uyarı verir; çalıştırmanın bildirdiği değeri buraya yazın.
+# (INSTALL_FAILED_UPDATE_INCOMPATIBLE). CI, debug anahtar deposunu actions/cache ile
+# çalıştırmalar arasında taşır; bu dosya o anahtarın değişmediğini doğrular.
 #
-# Biçim: tek satır, 64 karakterlik büyük/küçük harf duyarsız hex (boşluk/ayraç yok).
+# Değer boşsa CI yalnızca uyarı verir ve okuduğu parmak izini yazdırır; doluysa farklı
+# imza üreten derleme BAŞARISIZ olur (sessizce yeni anahtarla devam edilmez).
+#
+# Önbellek silinirse (7 gün erişilmezse) yeni anahtar üretilir; bu durumda ya APK'yı
+# kaldırıp yeniden kurmak ya da bu dosyadaki değeri yeni parmak iziyle güncellemek gerekir.
+#
+# Biçim: tek satır, 64 karakterlik hex (boşluk/ayraç yok).
