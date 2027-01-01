@@ -92,7 +92,8 @@ class Id3TagWriterTest {
             val bodyStart = offset + 10
             val bodyEnd = bodyStart + size
             if (size <= 3 || bodyEnd > bytes.size) break
-            val text = String(bytes, bodyStart + 3, size - 3, Charsets.UTF_16)
+            // Gövde: kodlama baytı (1) + BOM + metin → BOM dahil edilerek çözülür.
+            val text = String(bytes, bodyStart + 1, size - 1, Charsets.UTF_16)
             frames[id] = text
             offset = bodyEnd
         }
