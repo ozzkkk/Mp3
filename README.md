@@ -509,6 +509,15 @@ Kurulum adımları: [`.github/signing/README.md`](.github/signing/README.md) —
 bilgisayarınızda üretilir, base64 olarak secret'a eklenir, parmak izi sabitlenir. Anahtar veya parola
 sohbete/depoya yazılmaz.
 
+### İmza doğrulama araçları
+
+| Betik | Ne yapar |
+| --- | --- |
+| `tools/imza-karsilastir.sh eski.apk yeni.apk` | APK'ların sertifika SHA-256'larını yazdırır, aynıysa "üstüne kurulabilir" der; farklıysa çıkış kodu 1 |
+| `tools/cihaz-imza.sh [yeni.apk]` | Telefonda kurulu sürümü, kurulum/güncelleme tarihini ve (debuggable olduğu için) kurulu APK'nın sertifikasını okur; isteğe bağlı olarak verilen APK ile karşılaştırır |
+
+Her iki betik de yalnızca **okuma** yapar: veri silmez, uygulama kaldırmaz.
+
 Yerel derlemelerde bu secret yoktur; Gradle yerel debug anahtarını kullanır. Bu yüzden **yerel APK ile
 CI APK'sı arasında** imza farkı olur: cihazda güncelleme testi hep aynı kaynaktan gelen APK'larla
 yapılmalıdır.
