@@ -12,7 +12,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -21,26 +20,27 @@ import java.io.File
 /**
  * Gerçek ve izinli bir MP3 bağlantısıyla uçtan uca indirme testi.
  *
- * Yalnızca `MP3_TEST_URL` ortam değişkeni tanımlıysa çalışır (CI'da `secrets.MP3_TEST_URL` ile
- * beslenebilir; tanımlı değilse test **atlanır** ve sahte sonuç üretilmez). Kullanılacak adres,
- * indirme hakkına sahip olunan herkese açık bir ses dosyası olmalıdır.
+ * Varsayılan adres, kamuya açık (kamu malı) 1 saniyelik sessizlik MP3 dosyasıdır
+ * (`anars/blank-audio`, 37 KB, ID3 başlıklı). CI ve yerel geliştirmede gerçekten indirilir;
+ * `MP3_TEST_URL` ortam değişkeniyle kendi izinli bağlantınızı kullanabilirsiniz.
  *
- * Akış: URL doğrulama → bağlantı sorgusu (boyut/tür) → gerçek akış indirme → içerik doğrulama.
- * MediaStore'a yazma adımı cihaz gerektirdiği için bu testte yer almaz (yerel geçici dosya kullanılır).
+ * Akış: URL doğrulama → izin politikası → bağlantı sorgusu (boyut/tür) → gerçek akış indirme
+ * → içerik doğrulama (magic bytes). MediaStore'a yazma cihaz gerektirdiği için burada yer almaz.
  */
 class DirectAudioLiveDownloadTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private val testUrl: String = System.getenv("MP3_TEST_URL").orEmpty()
+    /** Kamu malı 1 sn sessizlik MP3'ü (ID3 başlıklı, 37 KB). */
+    private val defaultPublicSampleUrl =
+        "https://github.com/anars/blank-audio/raw/master/1-second-of-silence.mp3"
 
-    @Test
+    private val testUrl: String =
+        System.getenv("MP3_TEST_URL")?.takeIf { it.isNotBlank() } ?: defaultPublicSampleUrl
+
+    @Test(timeout = 120_000)
     fun `gercek mp3 bagi indirilir ve icerik dogrulanir`() = runBlocking {
-        assumeTrue(
-            "MP3_TEST_URL tanımlı değil; canlı indirme testi atlandı.",
-            testUrl.isNotBlank(),
-        )
 
         // 1) Bağlantı doğrulanır (YouTube dışı, desteklenen uzantı, http/https).
         val validation = ValidateDirectAudioUrlUseCase()(testUrl)

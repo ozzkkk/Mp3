@@ -330,7 +330,7 @@ giriş noktasını ekler. YouTube liste okuma akışı korunur ve doğrudan ses 
 | `AudioLinkProbeTest` | `HEAD` ile boyut/tür/ad, `HEAD` yok → `Range` + `Content-Range`, boyut bildirilmeyen sunucu, 404 (kalıcı) / 500 (yeniden denenebilir), başlık ayrıştırma |
 | `DirectAudioViewModelTest` | Geçersiz bağlantı, gerçek bilgi gösterimi, kuyruğa ekleme + planlama, Room'dan gelen ilerleme, tekrar ekleme engeli, sorgu hatası uyarısı, tamamlanma/hata yansıması, yeniden deneme |
 | `DownloadsListingTest` | MediaStore satır eşlemesi, tanınmayan/adsız kayıtların elenmesi, sıralama, boş kitaplık, boyut biçimlendirme |
-| `DirectAudioLiveDownloadTest` | **Gerçek** bir MP3 bağlantısıyla uçtan uca indirme (yalnızca `MP3_TEST_URL` tanımlıysa çalışır, yoksa atlanır) |
+| `DirectAudioLiveDownloadTest` | **Gerçek** bir MP3 bağlantısıyla uçtan uca indirme: doğrulama → izin → bağlantı sorgusu → akış indirme → magic-byte doğrulaması (varsayılan adres kamu malı 1 sn sessizlik MP3'ü; `MP3_TEST_URL` ile değiştirilebilir) |
 
 ### Cihazda elle doğrulama (emülatör/cihaz)
 
