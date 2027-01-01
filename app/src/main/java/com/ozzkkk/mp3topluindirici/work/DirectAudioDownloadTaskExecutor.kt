@@ -12,7 +12,6 @@ import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
 import com.ozzkkk.mp3topluindirici.domain.usecase.DirectAudioUrlValidation
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidateDirectAudioUrlUseCase
 import java.io.File
-import java.util.UUID
 
 /** İndirme için geçici dosya üretimi (test edilebilirlik için soyutlanmıştır). */
 interface DownloadTempFileProvider {
@@ -25,14 +24,31 @@ class CacheDownloadTempFileProvider(
 ) : DownloadTempFileProvider {
 
     override fun createTempFile(suggestedName: String): File {
-        val directory = File(context.cacheDir, "downloads").apply { mkdirs() }
-        val safeName = sanitizeFileName(suggestedName)
-        return File(directory, "${UUID.randomUUID()}-$safeName")
+        val directory = File(context.cacheDir, DOWNLOAD_DIRECTORY).apply { mkdirs() }
+        // Ad, işlem kimliğine göre belirlenimcidir: yeniden denemede aynı dosya bulunur ve
+        // HTTP `Range` ile indirme kaldığı yerden sürer.
+        return File(directory, sanitizeFileName(suggestedName))
+    }
+
+    /**
+     * Yarıda kalmış ve süresi geçmiş geçici indirme dosyalarını siler.
+     * Kalıcı hatalarda kalan kısmi dosyalar önbellekte birikmesin diye açılışta çağrılır.
+     */
+    fun removeStaleFiles(now: Long = System.currentTimeMillis()) {
+        val files = File(context.cacheDir, DOWNLOAD_DIRECTORY).listFiles() ?: return
+        files.filter { it.isFile && now - it.lastModified() > STALE_AFTER_MILLIS }
+            .forEach { runCatching { it.delete() } }
     }
 
     private fun sanitizeFileName(name: String): String {
         val cleaned = name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_')
         return cleaned.ifBlank { "ses.mp3" }.take(120)
+    }
+
+    companion object {
+        private const val DOWNLOAD_DIRECTORY = "downloads"
+        /** Bu süreden eski kısmi indirmeler artık yeniden denemede kullanılmaz. */
+        const val STALE_AFTER_MILLIS = 24L * 60 * 60 * 1000
     }
 }
 
@@ -87,7 +103,10 @@ class DirectAudioDownloadTaskExecutor(
         val displayName = link.suggestedFileName.ifBlank {
             "${item.title}.${link.format.extension}"
         }
-        val tempFile = tempFiles.createTempFile(displayName)
+        // Geçici dosya işlem kimliğiyle adlandırılır; ağ kesintisinden sonraki denemede
+        // kısmi içerik korunur ve indirme `Range` ile devam eder.
+        val tempFile = tempFiles.createTempFile("${item.id}.${link.format.extension}")
+        var keepForResume = false
 
         try {
             downloader.download(link.url, tempFile) { progress ->
@@ -105,6 +124,7 @@ class DirectAudioDownloadTaskExecutor(
 
             onProgress(100)
         } catch (error: AudioDownloadException) {
+            keepForResume = error.retryable
             throw QueueTaskException(
                 reason = if (error.retryable) QueueErrorReason.READ_ERROR else QueueErrorReason.MISSING_SOURCE,
                 userMessage = error.message ?: "İndirme başarısız oldu.",
@@ -119,8 +139,11 @@ class DirectAudioDownloadTaskExecutor(
                 cause = error,
             )
         } finally {
-            // Geçici indirme dosyası her durumda temizlenir (kullanıcıya yalnızca MediaStore kopyası kalır).
-            runCatching { tempFile.delete() }
+            // Başarılı işte veya kalıcı hatada geçici dosya silinir; geçici ağ hatasında
+            // yeniden denemede kaldığı yerden devam edebilmek için korunur.
+            if (!keepForResume) {
+                runCatching { tempFile.delete() }
+            }
         }
     }
 

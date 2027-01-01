@@ -3,6 +3,7 @@ package com.ozzkkk.mp3topluindirici
 import android.app.Application
 import android.util.Log
 import androidx.work.Configuration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -22,6 +23,10 @@ class Mp3Application : Application(), Configuration.Provider, ImageLoaderFactory
         // Uygulama kapanırken yarıda kalan işlemler "Duraklatıldı" durumuna alınır; kuyruk kaybolmaz.
         container.applicationScope.launch {
             container.queueEngine.recoverInterrupted()
+        }
+        // Kalıcı hatalardan kalan kısmi indirme dosyaları önbellekte birikmesin.
+        container.applicationScope.launch(Dispatchers.IO) {
+            runCatching { container.cleanupStaleDownloadBuffers() }
         }
     }
 

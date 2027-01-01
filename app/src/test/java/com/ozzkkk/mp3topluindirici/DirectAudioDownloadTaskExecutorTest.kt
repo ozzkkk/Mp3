@@ -34,6 +34,7 @@ class DirectAudioDownloadTaskExecutorTest {
     private class FakeDownloader(
         private val content: () -> ByteArray,
         private val failWith: AudioDownloadException? = null,
+        private val partialWriteBeforeFail: Boolean = false,
     ) : AudioDownloader {
         var calls = 0
         var lastUrl: String? = null
@@ -45,7 +46,12 @@ class DirectAudioDownloadTaskExecutorTest {
         ): DownloadResult {
             calls += 1
             lastUrl = url
-            failWith?.let { throw it }
+            failWith?.let { failure ->
+                if (partialWriteBeforeFail) {
+                    targetFile.writeBytes(content().copyOfRange(0, 100))
+                }
+                throw failure
+            }
             onProgress(DownloadProgress(0, 100))
             onProgress(DownloadProgress(60, 100))
             targetFile.writeBytes(content())
@@ -177,6 +183,25 @@ class DirectAudioDownloadTaskExecutorTest {
         assertTrue(error is QueueTaskException)
         assertTrue((error as QueueTaskException).retryable)
         assertEquals(0, saver.calls)
+    }
+
+    @Test
+    fun `gecici hatadan sonra kismi indirme yeniden deneme icin korunur`() = runTest {
+        val downloader = FakeDownloader(
+            content = { mp3Bytes(8_000) },
+            failWith = AudioDownloadException("İndirme kesildi", retryable = true),
+            partialWriteBeforeFail = true,
+        )
+        val saver = FakeSaver()
+        val tempFiles = FixedTempFiles(tempFolder.newFolder("tmp"))
+
+        runCatching { executor(downloader, saver, tempFiles).execute(directItem()) {} }
+
+        val tempFile = tempFiles.created.single()
+        // Geçici dosya işlem kimliğiyle adlandırılır (Range ile devam edebilmek için).
+        assertTrue(tempFile.name.startsWith("indirme-1"))
+        assertTrue("Kısmi içerik yeniden deneme için saklanmalı", tempFile.isFile)
+        assertTrue(tempFile.length() > 0L)
     }
 
     @Test

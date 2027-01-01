@@ -36,7 +36,6 @@ import com.ozzkkk.mp3topluindirici.domain.usecase.AudioSourcePermissionPolicy
 import com.ozzkkk.mp3topluindirici.domain.usecase.ValidatePlaylistUrlUseCase
 import com.ozzkkk.mp3topluindirici.work.CacheDownloadTempFileProvider
 import com.ozzkkk.mp3topluindirici.work.DirectAudioDownloadTaskExecutor
-import com.ozzkkk.mp3topluindirici.work.DownloadTempFileProvider
 import com.ozzkkk.mp3topluindirici.work.LocalAudioQueueTaskExecutor
 import com.ozzkkk.mp3topluindirici.work.RoutingQueueTaskExecutor
 import com.ozzkkk.mp3topluindirici.work.QueueEngine
@@ -68,11 +67,15 @@ interface AppContainer {
     val queueItemRunner: QueueItemRunner
     val queueEngine: QueueEngine
     val applicationScope: CoroutineScope
+
+    /** Yarıda kalmış geçici indirme dosyalarını temizler (ana iş parçacığı dışında çağrılır). */
+    fun cleanupStaleDownloadBuffers()
 }
 
 class DefaultAppContainer(
     context: Context? = null,
 ) : AppContainer {
+    private val appContext: Context? = context
     override val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val database by lazy { Mp3Database.create(requireNotNull(context)) }
@@ -121,7 +124,7 @@ class DefaultAppContainer(
     }
 
     /** Geçici dosyalar (indirme tamponu) uygulama önbelleğinde tutulur. */
-    private val downloadTempFiles: DownloadTempFileProvider by lazy {
+    private val downloadTempFiles: CacheDownloadTempFileProvider by lazy {
         CacheDownloadTempFileProvider(requireNotNull(context))
     }
 
@@ -155,6 +158,11 @@ class DefaultAppContainer(
 
     override val queueEngine: QueueEngine by lazy {
         QueueEngine(queueRepository, queueWorkScheduler, permissionPolicy)
+    }
+
+    override fun cleanupStaleDownloadBuffers() {
+        if (appContext == null) return
+        downloadTempFiles.removeStaleFiles()
     }
 }
 
