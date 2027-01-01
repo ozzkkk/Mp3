@@ -3,8 +3,6 @@ package com.ozzkkk.mp3topluindirici
 import com.ozzkkk.mp3topluindirici.data.download.AudioDownloadException
 import com.ozzkkk.mp3topluindirici.data.download.DownloadProgress
 import com.ozzkkk.mp3topluindirici.data.download.HttpAudioDownloader
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -14,19 +12,24 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.net.InetSocketAddress
-import java.util.concurrent.Executors
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Gerçek HTTP indirme testleri: yerel bir HTTP sunucusu üzerinden akış indirme, ilerleme,
+ * Gerçek HTTP indirme testleri: yerel bir soket sunucusu üzerinden akış indirme, ilerleme,
  * hata kodları ve `Range` ile kaldığı yerden devam etme.
+ *
+ * Android birim test sınıf yolunda `com.sun.net.httpserver` bulunmadığı için test sunucusu
+ * `java.net.ServerSocket` ile kurulur (ek bağımlılık gerekmez).
  */
 class HttpAudioDownloaderTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private lateinit var server: HttpServer
+    private lateinit var server: TestHttpServer
     private lateinit var payload: ByteArray
 
     private val downloader = HttpAudioDownloader(
@@ -43,53 +46,15 @@ class HttpAudioDownloaderTest {
         payload[1] = 'D'.code.toByte()
         payload[2] = '3'.code.toByte()
         for (index in 3 until payload.size) payload[index] = (index % 251).toByte()
-
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.executor = Executors.newSingleThreadExecutor()
-        server.createContext("/parca.mp3") { exchange -> respondFile(exchange) }
-        server.createContext("/kismi.mp3") { exchange -> respondFile(exchange) }
-        server.createContext("/hata.mp3") { exchange -> exchange.respond(500, "sunucu hatası".toByteArray()) }
-        server.createContext("/yok.mp3") { exchange -> exchange.respond(404, "bulunamadı".toByteArray()) }
-        server.start()
+        server = TestHttpServer(payload)
     }
 
     @After
     fun tearDown() {
-        server.stop(0)
+        server.close()
     }
 
-    private fun HttpExchange.respond(code: Int, body: ByteArray) {
-        sendResponseHeaders(code, body.size.toLong())
-        responseBody.use { it.write(body) }
-    }
-
-    private fun respondFile(exchange: HttpExchange) {
-        val rangeHeader = exchange.requestHeaders.getFirst("Range")
-        val startAt = rangeHeader
-            ?.substringAfter("bytes=", "")
-            ?.substringBefore('-')
-            ?.toLongOrNull()
-            ?: 0L
-
-        if (startAt in 1 until payload.size) {
-            val remaining = payload.copyOfRange(startAt.toInt(), payload.size)
-            exchange.responseHeaders.add("Content-Type", "audio/mpeg")
-            exchange.responseHeaders.add("Accept-Ranges", "bytes")
-            exchange.responseHeaders.add(
-                "Content-Range",
-                "bytes ${startAt}-${payload.size - 1}/${payload.size}",
-            )
-            exchange.sendResponseHeaders(206, remaining.size.toLong())
-            exchange.responseBody.use { it.write(remaining) }
-        } else {
-            exchange.responseHeaders.add("Content-Type", "audio/mpeg")
-            exchange.responseHeaders.add("Accept-Ranges", "bytes")
-            exchange.sendResponseHeaders(200, payload.size.toLong())
-            exchange.responseBody.use { it.write(payload) }
-        }
-    }
-
-    private fun urlFor(path: String) = "http://127.0.0.1:${server.address.port}$path"
+    private fun urlFor(path: String) = "http://127.0.0.1:${server.port}$path"
 
     @Test
     fun `dosya akis halinde indirilir ve ilerleme gercek baytlardan gelir`() = runTest {
@@ -144,5 +109,104 @@ class HttpAudioDownloaderTest {
         assertTrue(result.resumed)
         assertEquals(payload.size.toLong(), target.length())
         assertTrue(target.readBytes().contentEquals(payload))
+    }
+
+    /** Minimal HTTP/1.1 sunucusu: 200, 206 (Range), 404 ve 500 yanıtları üretir. */
+    private class TestHttpServer(private val payload: ByteArray) : AutoCloseable {
+
+        private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        private val running = AtomicBoolean(true)
+        private val worker = Thread {
+            while (running.get()) {
+                try {
+                    socket.accept().use { client -> handle(client) }
+                } catch (error: Exception) {
+                    if (running.get()) continue else break
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+        val port: Int get() = socket.localPort
+
+        private fun handle(client: Socket) {
+            val reader = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+            val requestLine = reader.readLine() ?: return
+            val path = requestLine.split(' ').getOrNull(1).orEmpty()
+
+            var rangeStart = 0L
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isEmpty()) break
+                if (line.startsWith("Range:", ignoreCase = true)) {
+                    rangeStart = line.substringAfter("bytes=", "")
+                        .substringBefore('-')
+                        .toLongOrNull() ?: 0L
+                }
+            }
+
+            val output = client.getOutputStream()
+            when {
+                path.startsWith("/hata") -> output.writeResponse(
+                    code = 500,
+                    reason = "Internal Server Error",
+                    contentType = "text/plain",
+                    body = "sunucu hatası".toByteArray(),
+                )
+                path.startsWith("/yok") -> output.writeResponse(
+                    code = 404,
+                    reason = "Not Found",
+                    contentType = "text/plain",
+                    body = "bulunamadı".toByteArray(),
+                )
+                rangeStart in 1 until payload.size -> {
+                    val remaining = payload.copyOfRange(rangeStart.toInt(), payload.size)
+                    output.writeResponse(
+                        code = 206,
+                        reason = "Partial Content",
+                        contentType = "audio/mpeg",
+                        body = remaining,
+                        extraHeaders = mapOf(
+                            "Content-Range" to "bytes $rangeStart-${payload.size - 1}/${payload.size}",
+                        ),
+                    )
+                }
+                else -> output.writeResponse(
+                    code = 200,
+                    reason = "OK",
+                    contentType = "audio/mpeg",
+                    body = payload,
+                )
+            }
+            output.flush()
+        }
+
+        private fun java.io.OutputStream.writeResponse(
+            code: Int,
+            reason: String,
+            contentType: String,
+            body: ByteArray,
+            extraHeaders: Map<String, String> = emptyMap(),
+        ) {
+            val headers = buildString {
+                append("HTTP/1.1 $code $reason\r\n")
+                append("Content-Type: $contentType\r\n")
+                append("Content-Length: ${body.size}\r\n")
+                append("Accept-Ranges: bytes\r\n")
+                append("Connection: close\r\n")
+                extraHeaders.forEach { (name, value) -> append("$name: $value\r\n") }
+                append("\r\n")
+            }
+            write(headers.toByteArray(Charsets.ISO_8859_1))
+            write(body)
+        }
+
+        override fun close() {
+            running.set(false)
+            runCatching { socket.close() }
+            worker.join(1_000)
+        }
     }
 }

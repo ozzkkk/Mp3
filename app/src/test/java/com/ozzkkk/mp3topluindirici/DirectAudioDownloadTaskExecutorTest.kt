@@ -76,7 +76,7 @@ class DirectAudioDownloadTaskExecutorTest {
             File(directory, suggestedName).also { created += it }
     }
 
-    private fun mp3Bytes(size: Int = 8_000): ByteArray {
+    private fun mp3Bytes(size: Int): ByteArray {
         val bytes = ByteArray(size)
         bytes[0] = 'I'.code.toByte()
         bytes[1] = 'D'.code.toByte()
@@ -107,7 +107,7 @@ class DirectAudioDownloadTaskExecutorTest {
 
     @Test
     fun `izinli ses bagi indirilir kaydedilir ve ilerleme yuzde olarak bildirilir`() = runTest {
-        val downloader = FakeDownloader(::mp3Bytes)
+        val downloader = FakeDownloader({ mp3Bytes(8_000) })
         val saver = FakeSaver()
         val tempFiles = FixedTempFiles(tempFolder.newFolder("tmp"))
         val progressValues = mutableListOf<Int>()
@@ -129,7 +129,7 @@ class DirectAudioDownloadTaskExecutorTest {
 
     @Test
     fun `youtube bagi indirilmez`() = runTest {
-        val downloader = FakeDownloader(::mp3Bytes)
+        val downloader = FakeDownloader({ mp3Bytes(8_000) })
         val saver = FakeSaver()
         val tempFiles = FixedTempFiles(tempFolder.newFolder("tmp"))
 
@@ -147,7 +147,7 @@ class DirectAudioDownloadTaskExecutorTest {
 
     @Test
     fun `ses olmayan icerik kaydedilmez`() = runTest {
-        val downloader = FakeDownloader { "bu bir metin".toByteArray() }
+        val downloader = FakeDownloader(content = { "bu bir metin".toByteArray() })
         val saver = FakeSaver()
         val tempFiles = FixedTempFiles(tempFolder.newFolder("tmp"))
 
@@ -164,7 +164,7 @@ class DirectAudioDownloadTaskExecutorTest {
     @Test
     fun `gecici ag hatasi yeniden denenebilir olarak isaretlenir`() = runTest {
         val downloader = FakeDownloader(
-            content = ::mp3Bytes,
+            content = { mp3Bytes(8_000) },
             failWith = AudioDownloadException("İndirme kesildi", retryable = true),
         )
         val saver = FakeSaver()
@@ -182,7 +182,7 @@ class DirectAudioDownloadTaskExecutorTest {
     @Test
     fun `kalici indirme hatasi yeniden denenmez`() = runTest {
         val downloader = FakeDownloader(
-            content = ::mp3Bytes,
+            content = { mp3Bytes(8_000) },
             failWith = AudioDownloadException("Sunucu hatası (404)", retryable = false),
         )
         val saver = FakeSaver()
@@ -199,7 +199,7 @@ class DirectAudioDownloadTaskExecutorTest {
 
     @Test
     fun `desteklenmeyen uzanti indirilmez`() = runTest {
-        val downloader = FakeDownloader(::mp3Bytes)
+        val downloader = FakeDownloader({ mp3Bytes(8_000) })
         val saver = FakeSaver()
         val tempFiles = FixedTempFiles(tempFolder.newFolder("tmp"))
 
