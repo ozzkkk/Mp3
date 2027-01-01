@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -46,7 +47,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ozzkkk.mp3topluindirici.ui.theme.Mp3Theme
 
-/** Ana ekrandaki altı menü girişi. */
+/** Ana ekrandaki yedi menü girişi. */
 enum class HomeMenuItem(
     val route: String,
     val title: String,
@@ -60,6 +61,13 @@ enum class HomeMenuItem(
         description = "Liste URL'sini doğrula ve kuyruğa hazırla",
         icon = Icons.Rounded.Link,
         iconTint = Color(0xFFE11D48),
+    ),
+    DIRECT_AUDIO(
+        route = "direct_audio",
+        title = "Doğrudan ses bağlantısı",
+        description = "MP3, M4A, WAV, OGG bağlantısını indir",
+        icon = Icons.Rounded.CloudDownload,
+        iconTint = Color(0xFF0EA5E9),
     ),
     LOCAL_AUDIO(
         route = "local_audio",
@@ -125,7 +133,7 @@ fun HomeScreen(
                 actions = {
                     AssistChip(
                         onClick = {},
-                        label = { Text("1. Aşama") },
+                        label = { Text("5. Aşama") },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -275,13 +283,14 @@ private fun PhaseNotice(modifier: Modifier = Modifier) {
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Demo aşaması",
+                    text = "İndirme etkin",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
-                    text = "Gerçek indirme ve MP3 dönüştürme işlemleri bu aşamada etkin değildir. " +
-                        "Altyapı, sonraki geliştirme adımlarında eklenecektir.",
+                    text = "İzinli doğrudan ses bağlantıları gerçekten indirilir ve Müzik/Mp3 Toplu " +
+                        "İndirici klasörüne kaydedilir. YouTube yalnızca liste okumak için kullanılır; " +
+                        "ses indirmesi ve DRM/kısıt aşımı yoktur.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )

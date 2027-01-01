@@ -1,0 +1,14 @@
+# CI APK'larını imzalayan sertifikanın beklenen SHA-256 parmak izi.
+#
+# Neden: aynı anahtarla imzalanmayan APK, mevcut kurulumun üzerine kurulamaz
+# (INSTALL_FAILED_UPDATE_INCOMPATIBLE). CI, APK'nın sertifikasını bu değerle karşılaştırır ve
+# farklıysa derlemeyi BAŞARISIZ eder.
+#
+# Değer iki yerden okunur (öncelik sırasıyla):
+#   1) ANDROID_CERT_SHA256 secret'ı / depo değişkeni
+#   2) bu dosyadaki tek satırlık hex değeri
+#
+# İkisi de boşsa CI bilinçli olarak başarısız olur: imza uyumluluğu kanıtlanmadan APK dağıtılmaz.
+# Değer, anahtar deposunu oluşturan kişi tarafından şu komutla alınır (anahtar depoda tutulmaz):
+#   keytool -list -v -keystore yukleme.jks -alias yukleme | grep SHA256
+# Biçim: 64 karakterlik hex, ayraç yok.

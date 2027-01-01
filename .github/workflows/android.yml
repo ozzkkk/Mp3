@@ -1,12 +1,19 @@
 name: Android CI
 
 on:
+  # Dalga itmeleri PR üzerinden derlenir; böylece aynı commit için iki paralel derleme
+  # (push + pull_request) oluşmaz. İki paralel derleme, imza anahtarı önbelleğini yarışa
+  # sokup farklı anahtarlarla imzalanmış APK'lar üretiyordu.
   push:
+    branches: [main]
   pull_request:
 
 concurrency:
   group: android-ci-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -16,6 +23,9 @@ jobs:
     steps:
       - name: Depoyu çek
         uses: actions/checkout@v5
+        with:
+          # versionCode'un `main` ile karşılaştırılabilmesi için geçmiş gerekir.
+          fetch-depth: 0
 
       - name: JDK 17 kur
         uses: actions/setup-java@v5
@@ -30,13 +40,118 @@ jobs:
       - name: Gerekli SDK bileşenlerini yükle
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      # MP3 kodlayıcı (LAME 3.100) native kaynaktan derlenir: NDK + CMake gerekir.
+      - name: NDK ve CMake kur (LAME/JNI derlemesi)
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
+          echo "NDK sürümleri:"
+          ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk"
+          echo "::notice title=Native araç zinciri::NDK 26.1.10909125 ve CMake 3.22.1 kuruldu."
+
+      # İmza sürekliliği: aynı anahtar deposu kullanılmazsa yeni APK eskisinin üzerine kurulamaz
+      # (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Anahtar deposu önbellekte tutulur ve parmak izi doğrulanır.
+      # İmza sürekliliği: bütün CI APK'ları aynı anahtarla imzalanmalı ki öncekinin üzerine kurulabilsin.
+      # Anahtar depoda tutulmaz; GitHub Secret'ından (base64) çözülür. Önbelleğe/geçici anahtara
+      # güvenilmez: anahtar yoksa derleme, aşağıdaki doğrulama adımında bilinçli olarak başarısız olur.
+      - name: İmza anahtarını secret'tan hazırla
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -uo pipefail
+          KEYSTORE="$GITHUB_WORKSPACE/.signing/keystore.jks"
+          rm -f "$KEYSTORE"
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "keystore=missing" >> "$GITHUB_OUTPUT"
+            echo "::warning title=İmza anahtarı::ANDROID_KEYSTORE_BASE64 secret'ı tanımlı değil. Derleme AGP'nin geçici debug anahtarıyla imzalanacak ve imza doğrulama adımı başarısız olacak. Kurulum için .github/signing/README.md dosyasındaki adımları izleyin."
+            exit 0
+          fi
+          mkdir -p "$(dirname "$KEYSTORE")"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
+          if [ ! -s "$KEYSTORE" ]; then
+            echo "keystore=invalid" >> "$GITHUB_OUTPUT"
+            echo "::error title=İmza anahtarı::ANDROID_KEYSTORE_BASE64 çözülemedi (boş anahtar deposu)."
+            exit 1
+          fi
+          # Parola/alias secret'ları verilmemişse varsayılanlar kullanılır; parolalar loglanmaz.
+          echo "keystore=ready" >> "$GITHUB_OUTPUT"
+          echo "::notice title=İmza anahtarı::Secret'tan çözüldü ($(stat -c%s "$KEYSTORE") bayt). Parmak izi, derleme sonrası doğrulanacak."
+
       - name: Gradle wrapper iznini ayarla
         run: chmod +x gradlew
 
+      # Anahtar hiçbir adımda echo edilmez; yalnızca uzunluğu bildirilir.
+      - name: YouTube API anahtarını maskele
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${YOUTUBE_API_KEY:-}" ]; then
+            echo "::notice title=YouTube API anahtarı::Secret tanımlı değil; derleme anahtarsız yapılacak."
+            exit 0
+          fi
+          echo "::add-mask::$YOUTUBE_API_KEY"
+          echo "::notice title=YouTube API anahtarı::Secret bulundu (uzunluk: ${#YOUTUBE_API_KEY})."
+
+      - name: YouTube Data API bağlantısını test et
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${YOUTUBE_API_KEY:-}" ]; then
+            echo "::notice title=YouTube Data API::Anahtar bulunmadığı için canlı bağlantı testi atlandı."
+            exit 0
+          fi
+          STATUS=$(curl -sS --max-time 30 -o /tmp/youtube-check.json -w '%{http_code}' \
+            -H "X-Goog-Api-Key: ${YOUTUBE_API_KEY}" \
+            -H 'Accept: application/json' \
+            'https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=dQw4w9WgXcQ')
+          echo "HTTP durum kodu: ${STATUS}"
+          export STATUS
+          python3 - <<'PY'
+          import json, os
+
+          status = os.environ.get("STATUS", "")
+          key = os.environ.get("YOUTUBE_API_KEY", "")
+
+          def mask(text: str) -> str:
+              return text.replace(key, "***") if key else text
+
+          try:
+              data = json.load(open("/tmp/youtube-check.json"))
+          except Exception:
+              data = {}
+
+          if status != "200":
+              message = (data.get("error") or {}).get("message", "gövde okunamadı")
+              print(f"::error title=YouTube Data API::Bağlantı başarısız, durum {status}: {mask(str(message))[:200]}")
+              raise SystemExit(1)
+
+          items = data.get("items") or []
+          print(f"::notice title=YouTube Data API::Bağlantı başarılı, dönen öğe sayısı: {len(items)}")
+          if not items:
+              raise SystemExit("::error title=YouTube Data API::Beklenen video dönmedi.")
+          PY
+
+      # Anahtar yalnızca BuildConfig üzerinden gelir: kaynak kodda, gradle.properties veya depoda tutulmaz.
       - name: Debug APK derle, birim testleri ve lint çalıştır
+        env:
+          # Aynı imza anahtarı: secret'tan çözülen anahtar deposu (yukarıdaki adım).
+          MP3_KEYSTORE_PATH: ${{ github.workspace }}/.signing/keystore.jks
+          MP3_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MP3_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MP3_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # Tanımlıysa gerçek bir MP3 bağlantısıyla uçtan uca indirme testi çalışır; yoksa test atlanır.
+          MP3_TEST_URL: ${{ secrets.MP3_TEST_URL }}
         run: |
           set -o pipefail
-          ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug 2>&1 | tee gradle-build.log
+          # assembleDebugAndroidTest: cihaz testleri CI'da çalıştırılmaz (emülatör yok) ama derlenir.
+          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug 2>&1 | tee gradle-build.log
 
       - name: Derleme hatalarını özetle
         if: failure()
@@ -57,7 +172,199 @@ jobs:
                       print(f"::error::{case.get('classname')}.{case.get('name')}: {msg} :: {detail}")
           PY
 
+      - name: API anahtarı enjeksiyonunu ve sızıntıyı doğrula
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          set -euo pipefail
+          BUILD_CONFIG=$(find app/build/generated/source/buildConfig -name 'BuildConfig.java' 2>/dev/null | head -n 1)
+          if [ -z "$BUILD_CONFIG" ]; then
+            echo "::error title=BuildConfig::Üretilen BuildConfig.java bulunamadı."
+            exit 1
+          fi
+          if [ -z "${YOUTUBE_API_KEY:-}" ]; then
+            echo "::warning title=YouTube API anahtarı::Secret tanımlı değil; APK anahtarsız derlendi."
+            exit 0
+          fi
+          if ! grep -Fq -- "$YOUTUBE_API_KEY" "$BUILD_CONFIG"; then
+            echo "::error title=BuildConfig::API anahtarı BuildConfig alanına aktarılmadı."
+            exit 1
+          fi
+          KEY_HASH=$(printf '%s' "$YOUTUBE_API_KEY" | sha256sum | cut -c1-12)
+          echo "::notice title=BuildConfig::Anahtar aktarıldı (uzunluk: ${#YOUTUBE_API_KEY}, parmak izi: ${KEY_HASH})."
+
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error title=APK::APK dosyası bulunamadı."
+            exit 1
+          fi
+          TMP_DIR=$(mktemp -d)
+          unzip -q -o "$APK" 'classes*.dex' -d "$TMP_DIR"
+          if grep -aqF -- "$YOUTUBE_API_KEY" "$TMP_DIR"/classes*.dex; then
+            echo "::notice title=APK::Anahtar APK içinde BuildConfig üzerinden gömülü."
+          else
+            echo "::error title=APK::Anahtar APK içinde bulunamadı."
+            exit 1
+          fi
+
+          LEAK=0
+          if [ -f gradle-build.log ] && grep -aqF -- "$YOUTUBE_API_KEY" gradle-build.log; then
+            echo "::error title=Gizlilik::API anahtarı Gradle derleme çıktısında görünüyor."
+            LEAK=1
+          fi
+          if git grep -qF -- "$YOUTUBE_API_KEY" -- . ; then
+            echo "::error title=Gizlilik::API anahtarı depodaki izlenen dosyalarda bulunuyor."
+            LEAK=1
+          fi
+          if [ "$LEAK" -eq 0 ]; then
+            echo "::notice title=Gizlilik::Anahtar derleme logunda ve depoda bulunamadı."
+          fi
+          exit "$LEAK"
+
+      - name: APK kimliği, sürümü ve imzasını doğrula
+        env:
+          # Beklenen sertifika parmak izi: secret/variable varsa o, yoksa depodaki dosya kullanılır.
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -uo pipefail
+          # Not: `set -o errexit` bilerek kullanılmaz; her kontrol kendi ::error mesajını üretir.
+
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error title=APK::APK dosyası bulunamadı."
+            exit 1
+          fi
+          echo "APK: $APK"
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -n 1)
+          echo "Build tools: $BUILD_TOOLS"
+
+          # 1) applicationId sabit mi?
+          EXPECTED_ID="com.ozzkkk.mp3topluindirici"
+          BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$APK")
+          PACKAGE=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)
+          APK_VERSION_CODE=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<< "$BADGING" | head -n 1)
+          APK_VERSION_NAME=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)
+          echo "APK paketi: $PACKAGE · versionCode: $APK_VERSION_CODE · versionName: $APK_VERSION_NAME"
+          if [ "$PACKAGE" != "$EXPECTED_ID" ]; then
+            echo "::error title=Paket kimliği::Beklenen $EXPECTED_ID, bulunan '$PACKAGE'. applicationId değişmemeli (yoksa APK üstüne kurulamaz)."
+            exit 1
+          fi
+          echo "::notice title=Paket kimliği::applicationId sabit ($PACKAGE)."
+
+          # 2) versionCode kaynakla tutarlı mı, versionName dolu mu?
+          SOURCE_VERSION_CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*[0-9]+' app/build.gradle.kts | head -n 1 | tr -dc '0-9')
+          if [ -z "$SOURCE_VERSION_CODE" ]; then
+            echo "::error title=Sürüm::app/build.gradle.kts içinde versionCode okunamadı."
+            exit 1
+          fi
+          if [ "$APK_VERSION_CODE" != "$SOURCE_VERSION_CODE" ]; then
+            echo "::error title=Sürüm::APK versionCode ($APK_VERSION_CODE) build.gradle.kts ($SOURCE_VERSION_CODE) ile uyuşmuyor."
+            exit 1
+          fi
+          if [ -z "$APK_VERSION_NAME" ]; then
+            echo "::error title=Sürüm::versionName boş olamaz."
+            exit 1
+          fi
+          echo "::notice title=Sürüm::versionCode=$APK_VERSION_CODE, versionName=$APK_VERSION_NAME."
+
+          # 3) versionCode `main` dalındakinden büyük olmalı (üstüne kurulum için artırılmalı).
+          if git fetch --depth=1 origin main >/dev/null 2>&1; then
+            MAIN_VERSION_CODE=$(git show origin/main:app/build.gradle.kts 2>/dev/null | grep -E '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*[0-9]+' | head -n 1 | tr -dc '0-9')
+            if [ -n "$MAIN_VERSION_CODE" ]; then
+              echo "main versionCode: $MAIN_VERSION_CODE · bu derleme: $SOURCE_VERSION_CODE"
+              if [ "$SOURCE_VERSION_CODE" -le "$MAIN_VERSION_CODE" ]; then
+                echo "::error title=Sürüm::versionCode artırılmalı ($MAIN_VERSION_CODE değerinden büyük olmalı)."
+                exit 1
+              fi
+              echo "::notice title=Sürüm artışı::versionCode main dalındakinden büyük ($MAIN_VERSION_CODE → $SOURCE_VERSION_CODE)."
+            else
+              echo "::warning title=Sürüm::main dalında versionCode okunamadı; karşılaştırma atlandı."
+            fi
+          else
+            echo "::warning title=Sürüm::main dalına erişilemedi; versionCode karşılaştırması atlandı."
+          fi
+
+          # 4) İmza anahtarı gerçekten secret'tan mı geldi?
+          if [ "${{ steps.signing.outputs.keystore }}" != "ready" ]; then
+            echo "::error title=İmza anahtarı::Sürekli imza anahtarı yok (ANDROID_KEYSTORE_BASE64). Bu APK geçici bir anahtarla imzalandı ve güncelleme olarak dağıtılamaz. Çözüm: .github/signing/README.md dosyasındaki secret kurulumunu yapın. Depoya anahtar eklemeyin, parolayı sohbete yazmayın."
+            exit 1
+          fi
+
+          # 5) APK'nın sertifikası beklenen parmak iziyle aynı mı? (zorunlu)
+          SIGNER_INFO=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" 2>&1)
+          CERT_SHA256=$(sed -n 's/.*certificate SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '[:space:]')
+          if [ -z "$CERT_SHA256" ]; then
+            CERT_SHA256=$(sed -n 's/.*SHA-256 digest: *//p' <<< "$SIGNER_INFO" | head -n 1 | tr -d '[:space:]')
+          fi
+          if [ -z "$CERT_SHA256" ]; then
+            echo "::error title=İmza::APK imza bilgisi okunamadı."
+            echo "$SIGNER_INFO" | head -n 20
+            exit 1
+          fi
+          echo "::notice title=İmza::Sertifika SHA-256: $CERT_SHA256"
+
+          EXPECTED_SHA="${ANDROID_CERT_SHA256:-}"
+          EXPECTED_SOURCE="ANDROID_CERT_SHA256 secret/variable"
+          if [ -z "$EXPECTED_SHA" ] && [ -f .github/signing/expected-cert-sha256.txt ]; then
+            EXPECTED_SHA=$(sed -e 's/#.*//' .github/signing/expected-cert-sha256.txt | tr -d '[:space:]' | head -c 64)
+            EXPECTED_SOURCE=".github/signing/expected-cert-sha256.txt"
+          fi
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "::error title=İmza parmak izi::Beklenen sertifika tanımlı değil, güncelleme uyumluluğu kanıtlanamıyor. Bu APK'nın parmak izini ANDROID_CERT_SHA256 secret'ı olarak ekleyin (veya .github/signing/expected-cert-sha256.txt dosyasına yazın): $CERT_SHA256"
+            exit 1
+          fi
+          if [ "$(tr 'A-F' 'a-f' <<< "$EXPECTED_SHA")" != "$(tr 'A-F' 'a-f' <<< "$CERT_SHA256")" ]; then
+            echo "::error title=İmza sürekliliği::İmzalayan sertifika beklenenden farklı; bu APK öncekinin üzerine kurulamaz. Beklenen ($EXPECTED_SOURCE): $EXPECTED_SHA · bulunan: $CERT_SHA256"
+            exit 1
+          fi
+          echo "::notice title=İmza sürekliliği::Sertifika beklenen parmak iziyle aynı ($EXPECTED_SOURCE); üstüne kurulum uyumlu."
+
+      - name: APK izinlerini doğrula
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error title=APK::APK dosyası bulunamadı."
+            exit 1
+          fi
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -n 1)
+          PERMISSIONS=$("$BUILD_TOOLS/aapt2" dump permissions "$APK" 2>/dev/null || true)
+          echo "$PERMISSIONS"
+          if ! grep -q "android.permission.INTERNET" <<< "$PERMISSIONS"; then
+            echo "::error title=Manifest::INTERNET izni APK'da bulunamadı (Permission denied hatası geri gelir)."
+            exit 1
+          fi
+          echo "::notice title=Manifest::INTERNET izni APK'da doğrulandı."
+
+      - name: MP3 kodlayıcı kütüphanesini doğrula
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error title=Native::APK dosyası bulunamadı."
+            exit 1
+          fi
+          NATIVE=$(unzip -l "$APK" | grep -c 'lib/.*/libmp3lame_jni\.so' || true)
+          echo "APK içindeki libmp3lame_jni.so sayısı: ${NATIVE}"
+          unzip -l "$APK" | grep 'lib/.*/libmp3lame_jni\.so' || true
+          if [ "$NATIVE" -lt 2 ]; then
+            echo "::error title=Native::MP3 kodlayıcı kütüphanesi APK'da eksik (en az arm64-v8a ve armeabi-v7a beklenir)."
+            exit 1
+          fi
+          if unzip -l "$APK" | grep -q 'lib/.*/libc++_shared\.so'; then
+            echo "::warning title=Native::C++ çalışma zamanı APK'ya eklenmiş; LAME saf C olduğu için beklenmiyordu."
+          fi
+          echo "::notice title=Native::libmp3lame_jni.so ${NATIVE} ABI için APK'da doğrulandı."
+          # LGPL uyumu: lisans metni uygulama varlıkları içinde bulunmalı.
+          if ! unzip -l "$APK" | grep -q 'assets/licenses/lame-LGPL-2.0.txt'; then
+            echo "::error title=Lisans::LAME LGPL lisans metni APK varlıklarında bulunamadı."
+            exit 1
+          fi
+          echo "::notice title=Lisans::LAME LGPL-2.0 metni APK içinde doğrulandı."
+
       - name: APK sonucunu raporla
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
           if [ -z "$APK" ]; then
@@ -71,13 +378,29 @@ jobs:
           echo "Dosya: $APK"
           echo "::notice title=APK Derleme Başarılı::$APK · ${SIZE} bayt · SHA-256: ${HASH}"
           python3 - <<'PY'
-          import glob, xml.etree.ElementTree as ET
-          total = failed = 0
+          import glob, os, xml.etree.ElementTree as ET
+
+          total = failed = skipped = live = 0
           for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
               root = ET.parse(path).getroot()
-              total += int(root.get('tests', 0))
+              tests = int(root.get('tests', 0))
+              skipped_here = int(root.get('skipped', 0))
+              total += tests
               failed += int(root.get('failures', 0)) + int(root.get('errors', 0))
-          print(f"::notice title=Birim Testleri::{total} test çalıştırıldı, {failed} başarısız")
+              skipped += skipped_here
+              if 'YouTubeLiveApiTest' in path:
+                  live += tests - skipped_here
+
+          print(f"::notice title=Birim Testleri::{total} test çalıştırıldı, {failed} başarısız, {skipped} atlandı")
+
+          key_present = bool(os.environ.get('YOUTUBE_API_KEY', '').strip())
+          if live > 0:
+              print("::notice title=Canlı Bağlantı Testi::YouTubeLiveApiTest gerçek YouTube Data API bağlantısıyla geçti.")
+          elif key_present:
+              print("::error title=Canlı Bağlantı Testi::YouTubeLiveApiTest çalışmadı.")
+              raise SystemExit(1)
+          else:
+              print("::warning title=Canlı Bağlantı Testi::Anahtar yok; canlı test atlandı.")
           PY
 
       - name: Test raporlarını yükle

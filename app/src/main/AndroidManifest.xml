@@ -1,15 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 1. aşamada ağ, depolama veya medya izni istenmez; gerçek işlemler sonraki aşamada eklenecektir. -->
+    <!--
+        Ağ erişimi: YouTube Data API v3 meta verileri (playlists, playlistItems, videos) yalnızca HTTPS
+        üzerinden okunur. İzin yoksa istekler "Permission denied (missing INTERNET permission?)" ile düşer.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Ağ durumunu okuyarak bağlantı yokken kullanıcıya anlaşılır hata göstermek için. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!--
+        Android 8–9 (API 26–28) sürümlerinde indirilen sesi Müzik klasörüne kaydetmek için gerekir.
+        Android 10+ sürümlerinde MediaStore RELATIVE_PATH kullanıldığı için izin istenmez.
+    -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
+    <!--
+        `usesCleartextTraffic=true`: kullanıcının yapıştırdığı doğrudan ses bağlantıları http:// veya
+        https:// olabilir (5. aşama gereksinimi). YouTube Data API istekleri her durumda HTTPS'e sabittir
+        (`https://www.googleapis.com`). Yalnızca kullanıcı onayıyla, doğrulanmış ses bağlantıları indirilir.
+    -->
     <application
+        android:name=".Mp3Application"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Mp3TopluIndirici">
+        android:theme="@style/Theme.Mp3TopluIndirici"
+        android:usesCleartextTraffic="true">
+
+        <!-- WorkManager on-demand başlatma: Mp3Application WorkerFactory'si ile yapılandırılır. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

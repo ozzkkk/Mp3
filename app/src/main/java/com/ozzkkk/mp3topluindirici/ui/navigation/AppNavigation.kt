@@ -11,9 +11,12 @@ import com.ozzkkk.mp3topluindirici.di.rememberAppViewModel
 import com.ozzkkk.mp3topluindirici.domain.model.AppThemeMode
 import com.ozzkkk.mp3topluindirici.ui.feature.AudioSettingsScreen
 import com.ozzkkk.mp3topluindirici.ui.feature.AudioSettingsViewModel
+import com.ozzkkk.mp3topluindirici.ui.feature.DirectAudioScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.DirectAudioViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.DownloadsScreen
 import com.ozzkkk.mp3topluindirici.ui.feature.DownloadsViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.LocalAudioScreen
+import com.ozzkkk.mp3topluindirici.ui.feature.LocalAudioViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.PlaylistLinkScreen
 import com.ozzkkk.mp3topluindirici.ui.feature.PlaylistLinkViewModel
 import com.ozzkkk.mp3topluindirici.ui.feature.QueueScreen
@@ -24,7 +27,7 @@ import com.ozzkkk.mp3topluindirici.ui.home.HomeScreen
 
 const val HOME_ROUTE = "home"
 
-/** Uygulama içi gezinme: ana ekran ve altı menü bölümü. */
+/** Uygulama içi gezinme: ana ekran ve yedi menü bölümü. */
 @Composable
 fun Mp3Navigation(
     container: AppContainer,
@@ -49,21 +52,56 @@ fun Mp3Navigation(
         composable(HomeMenuItem.PLAYLIST_LINK.route) {
             val viewModel = rememberAppViewModel(container) { appContainer ->
                 PlaylistLinkViewModel(
-                    appContainer.playlistRepository,
-                    appContainer.queueRepository,
-                    appContainer.validatePlaylistUrl,
+                    playlistRepository = appContainer.playlistRepository,
+                    queueRepository = appContainer.queueRepository,
+                    validatePlaylistUrl = appContainer.validatePlaylistUrl,
+                    youtubePlaylistRepository = appContainer.youtubePlaylistRepository,
+                    queueEngine = appContainer.queueEngine,
+                    lastPlaylistStore = appContainer.lastPlaylistStore,
                 )
             }
             PlaylistLinkScreen(viewModel = viewModel, onBack = navController::popBackStack)
         }
 
+        composable(HomeMenuItem.DIRECT_AUDIO.route) {
+            val viewModel = rememberAppViewModel(container) { appContainer ->
+                DirectAudioViewModel(
+                    queueRepository = appContainer.queueRepository,
+                    probe = appContainer.audioLinkProbe,
+                    queueEngine = appContainer.queueEngine,
+                )
+            }
+            DirectAudioScreen(
+                viewModel = viewModel,
+                onBack = navController::popBackStack,
+                onOpenQueue = { navController.navigate(HomeMenuItem.QUEUE.route) },
+                onOpenDownloads = { navController.navigate(HomeMenuItem.DOWNLOADS.route) },
+            )
+        }
+
         composable(HomeMenuItem.LOCAL_AUDIO.route) {
-            LocalAudioScreen(onBack = navController::popBackStack)
+            val viewModel = rememberAppViewModel(container) { appContainer ->
+                LocalAudioViewModel(
+                    queueRepository = appContainer.queueRepository,
+                    importer = appContainer.localConversionImporter,
+                    queueEngine = appContainer.queueEngine,
+                    audioSettingsRepository = appContainer.audioSettingsRepository,
+                    conversionPipeline = appContainer.audioConversionPipeline,
+                )
+            }
+            LocalAudioScreen(
+                viewModel = viewModel,
+                onBack = navController::popBackStack,
+                onOpenQueue = { navController.navigate(HomeMenuItem.QUEUE.route) },
+            )
         }
 
         composable(HomeMenuItem.QUEUE.route) {
             val viewModel = rememberAppViewModel(container) { appContainer ->
-                QueueViewModel(appContainer.queueRepository)
+                QueueViewModel(
+                    queueRepository = appContainer.queueRepository,
+                    queueEngine = appContainer.queueEngine,
+                )
             }
             QueueScreen(viewModel = viewModel, onBack = navController::popBackStack)
         }
@@ -72,7 +110,7 @@ fun Mp3Navigation(
             val viewModel = rememberAppViewModel(container) { appContainer ->
                 DownloadsViewModel(appContainer.downloadsRepository)
             }
-            DownloadsScreen(onBack = navController::popBackStack)
+            DownloadsScreen(viewModel = viewModel, onBack = navController::popBackStack)
         }
 
         composable(HomeMenuItem.AUDIO_SETTINGS.route) {
