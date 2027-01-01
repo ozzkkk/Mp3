@@ -69,6 +69,29 @@ android {
         )
     }
 
+    /**
+     * İmza sürekliliği: APK'ların mevcut kurulumun **üzerine** kurulabilmesi için hep aynı anahtarla
+     * imzalanması gerekir. AGP'nin varsayılan debug anahtarı her yeni makinede/CI çalıştırmasında
+     * yeniden üretildiği için anahtar yolu dışarıdan verilebilir hale getirildi:
+     *
+     *   MP3_DEBUG_KEYSTORE=/yol/debug.keystore ./gradlew assembleDebug
+     *
+     * Değişken tanımlı değilse (yerel geliştirme) davranış değişmez: AGP kendi debug anahtarını kullanır.
+     */
+    signingConfigs {
+        getByName("debug") {
+            val customKeystorePath = System.getenv("MP3_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }
+            val customKeystore = customKeystorePath?.let { java.io.File(it) }
+            if (customKeystore != null && customKeystore.isFile) {
+                storeFile = customKeystore
+                storePassword = System.getenv("MP3_DEBUG_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("MP3_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("MP3_DEBUG_KEY_PASSWORD") ?: "android"
+                logger.lifecycle("İmza anahtarı: MP3_DEBUG_KEYSTORE (${customKeystore.absolutePath})")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

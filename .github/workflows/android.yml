@@ -51,20 +51,37 @@ jobs:
 
       # İmza sürekliliği: aynı anahtar deposu kullanılmazsa yeni APK eskisinin üzerine kurulamaz
       # (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Anahtar deposu önbellekte tutulur ve parmak izi doğrulanır.
+      # İmza sürekliliği: APK'ların öncekinin üzerine kurulabilmesi için aynı anahtar gerekir.
+      # Anahtar, depo çalışma alanında bilinen bir yolda tutulur ve çalıştırmalar arasında taşınır.
       - name: Debug imza anahtarını geri yükle
         id: keystore-restore
         uses: actions/cache/restore@v4
         with:
-          # AGP debug anahtarını ANDROID_USER_HOME (~/.android) altında üretir; olası
-          # farklı konumlar da önbelleğe alınır ki anahtar çalıştırmalar arasında taşınsın.
-          path: |
-            ~/.android/debug.keystore
-            ${{ github.workspace }}/.android-user-home/debug.keystore
-          # Anahtar her çalıştırmada benzersizdir: aynı anahtarla eşzamanlı kaydetme çakışması
-          # olmaz, `restore-keys` her zaman en son kaydedileni getirir.
+          path: ${{ github.workspace }}/.signing/debug.keystore
           key: android-debug-keystore-${{ github.run_id }}
           restore-keys: |
             android-debug-keystore-
+
+      - name: İmza anahtarı yoksa üret (yalnızca ilk çalıştırma)
+        run: |
+          set -euo pipefail
+          KEYSTORE="$GITHUB_WORKSPACE/.signing/debug.keystore"
+          mkdir -p "$(dirname "$KEYSTORE")"
+          if [ -f "$KEYSTORE" ]; then
+            echo "::notice title=İmza anahtarı::Önbellekten geri yüklendi ($(stat -c%s "$KEYSTORE") bayt)."
+          else
+            # Not: bu anahtar yalnızca debug APK içindir; parolası herkese açık bilinen değerdir.
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storetype PKCS12 \
+              -storepass android -keypass android \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10950 \
+              -dname "CN=Android Debug,O=Android,C=US" > /dev/null
+            echo "::warning title=İmza anahtarı::Önbellekte anahtar yoktu, yeni debug anahtarı üretildi. Bu APK, önceki çalıştırmaların APK'larının üzerine kurulamaz (imza farklı). Kullanıcıya bir kerelik kaldırıp yeniden kurma gerektiği bildirilmeli."
+          fi
+          FINGERPRINT=$(keytool -list -v -keystore "$KEYSTORE" -storepass android 2>/dev/null | sed -n 's/.*SHA256: *//p' | head -n 1)
+          echo "::notice title=İmza anahtarı parmak izi::SHA-256: $FINGERPRINT"
 
       - name: Gradle wrapper iznini ayarla
         run: chmod +x gradlew
@@ -125,6 +142,8 @@ jobs:
       # Anahtar yalnızca BuildConfig üzerinden gelir: kaynak kodda, gradle.properties veya depoda tutulmaz.
       - name: Debug APK derle, birim testleri ve lint çalıştır
         env:
+          # Aynı imza anahtarı: çalıştırmalar arasında taşınan anahtar deposu (yukarıdaki adım).
+          MP3_DEBUG_KEYSTORE: ${{ github.workspace }}/.signing/debug.keystore
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           # Tanımlıysa gerçek bir MP3 bağlantısıyla uçtan uca indirme testi çalışır; yoksa test atlanır.
           MP3_TEST_URL: ${{ secrets.MP3_TEST_URL }}
@@ -298,37 +317,19 @@ jobs:
 
       - name: İmza anahtarının yerini ve parmak izini bildir
         run: |
-          echo "ANDROID_USER_HOME=${ANDROID_USER_HOME:-<tanımsız>}"
-          echo "ANDROID_SDK_HOME=${ANDROID_SDK_HOME:-<tanımsız>}"
+          KEYSTORE="$GITHUB_WORKSPACE/.signing/debug.keystore"
           echo "Önbellek isabeti: ${{ steps.keystore-restore.outputs.cache-hit }}"
-          FOUND=""
-          for candidate in \
-            "${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore" \
-            "$HOME/.android/debug.keystore" \
-            "$GITHUB_WORKSPACE/.android-user-home/debug.keystore"; do
-            if [ -f "$candidate" ]; then
-              echo "Anahtar deposu bulundu: $candidate ($(stat -c%s "$candidate") bayt)"
-              FOUND="$candidate"
-              break
-            fi
-          done
-          if [ -z "$FOUND" ]; then
-            echo "::warning title=Anahtar deposu::debug.keystore hiçbir bilinen konumda bulunamadı; imza anahtarı çalıştırmalar arasında korunamıyor."
+          if [ -f "$KEYSTORE" ]; then
+            echo "::notice title=Anahtar deposu::Yol: $KEYSTORE ($(stat -c%s "$KEYSTORE") bayt)"
           else
-            echo "::notice title=Anahtar deposu::Yol: $FOUND"
-            FINGERPRINT=$(keytool -list -v -keystore "$FOUND" -storepass android 2>/dev/null | sed -n 's/.*SHA256: *//p' | head -n 1)
-            if [ -n "$FINGERPRINT" ]; then
-              echo "::notice title=Sertifika (keytool)::SHA-256: $FINGERPRINT"
-            fi
+            echo "::warning title=Anahtar deposu::Beklenen konumda debug.keystore yok; imza anahtarı korunamıyor."
           fi
 
       - name: Debug imza anahtarını yedekle
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: |
-            ~/.android/debug.keystore
-            ${{ github.workspace }}/.android-user-home/debug.keystore
+          path: ${{ github.workspace }}/.signing/debug.keystore
           key: android-debug-keystore-${{ github.run_id }}
 
       - name: APK izinlerini doğrula

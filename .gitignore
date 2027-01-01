@@ -22,3 +22,6 @@ captures/
 .DS_Store
 Thumbs.db
 *.log
+
+# CI'ın imza sürekliliği için kullandığı anahtar deposu (asla depoya eklenmez).
+.signing/
