@@ -11,3 +11,5 @@
 # kaldırıp yeniden kurmak ya da bu dosyadaki değeri yeni parmak iziyle güncellemek gerekir.
 #
 # Biçim: tek satır, 64 karakterlik hex (boşluk/ayraç yok).
+
+d75e83745a545bd168c3c28f2206a65d8b0f4be69894bdac5ed2c6ede4b76706
