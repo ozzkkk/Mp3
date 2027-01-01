@@ -1,8 +1,8 @@
 # LAME 3.100 — kaynak kökeni ve lisans bilgisi
 
 Bu dizindeki dosyalar **LAME 3.100 MP3 kodlayıcısının** kaynak dosyalarıdır ve projeye
-**değiştirilmeden** alınmıştır (yalnızca `libmp3lame/vector/` altındaki x86 SIMD kaynakları
-Android derlemesinde kullanılmadığı için eklenmemiştir).
+**değiştirilmeden** alınmıştır. `libmp3lame/vector/` dizinindeki x86 SIMD kaynağı derlenmez
+(`fft.c` tarafından koşullu olarak `#include` edilen başlık olduğu için dizinde tutulur).
 
 | Alan | Değer |
 | --- | --- |

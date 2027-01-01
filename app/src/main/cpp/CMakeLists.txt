@@ -4,6 +4,8 @@ project(mp3lame_jni LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # LAME 3.100 (MP3 kodlayıcı) — yalnızca kodlayıcı kaynakları derlenir.
+# Not: fft.c, "vector/lame_intrin.h" başlığını koşullu olarak include eder; başlık dizinde
+# tutulur, x86 SIMD kaynağı (vector/lame_intrin.c) derlenmez.
 # Kaynak dosyalar app/src/main/cpp/lame/ altında, değiştirilmeden taşınır
 # (LGPL-2.0+; bkz. lame/COPYING ve lame/PROVENANCE.md).
 # ---------------------------------------------------------------------------
