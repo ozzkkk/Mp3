@@ -9,8 +9,8 @@ import com.ozzkkk.mp3topluindirici.data.convert.LameMp3Encoder
 import com.ozzkkk.mp3topluindirici.data.convert.MediaCodecPcmDecoder
 import com.ozzkkk.mp3topluindirici.data.convert.NoAudioMetadataReader
 import com.ozzkkk.mp3topluindirici.domain.model.AudioFormat
-import com.ozkkkk.mp3topluindirici.domain.model.AudioQuality
-import com.ozkkkk.mp3topluindirici.domain.model.AudioSettings
+import com.ozzkkk.mp3topluindirici.domain.model.AudioQuality
+import com.ozzkkk.mp3topluindirici.domain.model.AudioSettings
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals

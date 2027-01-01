@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ozzkkk.mp3topluindirici.data.download.MediaStoreAudioSaver
 import com.ozzkkk.mp3topluindirici.data.download.SavedAudio
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,7 +56,7 @@ class MediaStoreSaverDeviceTest {
             .use { it.readBytes() }
 
     @Test
-    fun ayniAdliIkiKayitCakismadanKaydedilir() {
+    fun ayniAdliIkiKayitCakismadanKaydedilir() = runBlocking {
         val base = "Deneme_${System.currentTimeMillis()}"
         val first = sourceFile("kaynak-1.mp3", size = 20_000, fill = 1)
         val second = sourceFile("kaynak-2.mp3", size = 30_000, fill = 2)
@@ -79,7 +80,7 @@ class MediaStoreSaverDeviceTest {
     }
 
     @Test
-    fun kaydedilenSatirlarMediaStoreSorgusundaGorunur() {
+    fun kaydedilenSatirlarMediaStoreSorgusundaGorunur() = runBlocking {
         val base = "Sorgu_${System.currentTimeMillis()}"
         val first = sourceFile("sorgu-1.mp3", size = 8_000, fill = 3)
         val second = sourceFile("sorgu-2.mp3", size = 9_000, fill = 4)
@@ -109,7 +110,7 @@ class MediaStoreSaverDeviceTest {
     }
 
     @Test
-    fun olusturulanKayitSilinebilir() {
+    fun olusturulanKayitSilinebilir() = runBlocking {
         val base = "Silme_${System.currentTimeMillis()}"
         val source = sourceFile("silme.mp3", size = 4_000, fill = 5)
 
